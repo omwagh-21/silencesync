@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "118610332612",
+    "project_id": "silencesync-39942",
+    "storage_bucket": "silencesync-39942.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:118610332612:android:4aeda82100d12a39df7291",
+        "android_client_info": {
+          "package_name": "com.example.silencesync"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCmMK3R_UkRRfcdoTQXcK1va9B1zfb9y40"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
