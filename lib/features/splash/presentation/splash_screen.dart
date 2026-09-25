@@ -111,7 +111,7 @@ class _SplashScreenState extends State<SplashScreen>
                                 ),
                               ],
                             ),
-                            padding: const EdgeInsets.all(27),
+                            padding: const EdgeInsets.all(8),
                             child: Image.asset(
                               'assets/images/silencesync_logo.png',
                               fit: BoxFit.contain,
