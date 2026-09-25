@@ -12,7 +12,20 @@
           "package_name": "com.example.silencesync"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "118610332612-pa45fuvcf13jlst4meel1t6ul1b6v320.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.silencesync",
+            "certificate_hash": "a34f3e10a0588a5d5b6aef628a95e133336c7051"
+          }
+        },
+        {
+          "client_id": "118610332612-di4g7ti0d99eu0ps8kajki92ef3k5jjk.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyCmMK3R_UkRRfcdoTQXcK1va9B1zfb9y40"
@@ -20,7 +33,19 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "118610332612-di4g7ti0d99eu0ps8kajki92ef3k5jjk.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "118610332612-nr2rkeb36qgkchrofj9bi81jvrngo0rs.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.example.silencesync"
+              }
+            }
+          ]
         }
       }
     }
