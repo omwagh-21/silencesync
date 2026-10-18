@@ -195,13 +195,161 @@ Strict Guidelines:
       _replaceLastLoading(responseText);
     } catch (e) {
       debugPrint('AI chat error: $e');
-      _replaceLastLoading(
-        _parseError(e),
-        isError: true,
-      );
+
+      // Attempt smart local intent fallback so the user is never blocked
+      final localFallback = await _tryLocalIntentFallback(trimmed);
+      if (localFallback != null) {
+        _replaceLastLoading(localFallback, isError: false);
+      } else {
+        _replaceLastLoading(
+          _parseError(e),
+          isError: true,
+        );
+      }
     }
 
     notifyListeners();
+  }
+
+  /// Tries to resolve high-frequency automation intents locally using app tools
+  /// if cloud Gemini API connectivity or AI Logic activation is pending.
+  Future<String?> _tryLocalIntentFallback(String userText) async {
+    final lower = userText.toLowerCase().trim();
+
+    try {
+      // 1. Check sound profile
+      if (lower.contains('sound') ||
+          (lower.contains('profile') || lower.contains('mode')) &&
+              (lower.contains('what') || lower.contains('check') || lower.contains('status') || lower.contains('current'))) {
+        final res = await _toolsProvider.handleFunctionCall(const FunctionCall('getCurrentSoundProfile', {}));
+        final mode = res['currentRingerMode'] ?? 'UNKNOWN';
+        final dnd = res['hasDndAccess'] == true ? 'Granted' : 'Missing (Action Needed)';
+        final activeTitle = res['activeScheduleTitle'] ?? 'None (Free)';
+        return '📱 **Current Sound Profile**: $mode\n'
+            '• Active Routine: $activeTitle\n'
+            '• Do Not Disturb Access: $dnd\n'
+            '• Last Verified: Just now';
+      }
+
+      // 2. Set sound mode
+      if (lower.contains('silent') || lower.contains('mute')) {
+        final res = await _toolsProvider.handleFunctionCall(const FunctionCall('setSoundMode', {'mode': 'SILENT'}));
+        if (res['success'] == true) {
+          return '🔕 Phone sound profile set to **SILENT** mode.\nHardware verified: ${res['appliedMode']}';
+        }
+      }
+      if (lower.contains('vibrate')) {
+        final res = await _toolsProvider.handleFunctionCall(const FunctionCall('setSoundMode', {'mode': 'VIBRATE'}));
+        if (res['success'] == true) {
+          return '📳 Phone sound profile set to **VIBRATE** mode.\nHardware verified: ${res['appliedMode']}';
+        }
+      }
+      if (lower.contains('normal') || lower.contains('unmute') || lower.contains('ring')) {
+        final res = await _toolsProvider.handleFunctionCall(const FunctionCall('setSoundMode', {'mode': 'NORMAL'}));
+        if (res['success'] == true) {
+          return '🔔 Phone sound profile restored to **NORMAL** mode.\nHardware verified: ${res['appliedMode']}';
+        }
+      }
+
+      // 3. List schedules
+      if (lower.contains('schedule') || lower.contains('routine')) {
+        if (lower.contains('list') || lower.contains('show') || lower.contains('get') || lower.contains('all') || lower.contains('what')) {
+          final res = await _toolsProvider.handleFunctionCall(const FunctionCall('getAllSchedules', {}));
+          final schedules = (res['schedules'] as List?) ?? [];
+          if (schedules.isEmpty) {
+            return '📅 No silence schedules configured yet.\n\nYou can create one by saying: *"Create schedule Study from 14:00 to 16:00"*';
+          }
+          final buffer = StringBuffer('📅 **Configured Routines (${res['totalCount']})**:\n');
+          for (final s in schedules) {
+            final map = s as Map<String, dynamic>;
+            final title = map['title'];
+            final start = '${map['startHour'].toString().padLeft(2, '0')}:${map['startMinute'].toString().padLeft(2, '0')}';
+            final end = '${map['endHour'].toString().padLeft(2, '0')}:${map['endMinute'].toString().padLeft(2, '0')}';
+            final status = map['isEnabled'] == true ? '✅ Enabled' : '⏸️ Disabled';
+            buffer.writeln('• **$title**: $start – $end ($status)');
+          }
+          return buffer.toString();
+        }
+      }
+
+      // 4. Create schedule
+      if (lower.contains('create') || lower.contains('add') || lower.contains('schedule')) {
+        final timeMatches = RegExp(r'(\d{1,2}):?(\d{2})?\s*(am|pm)?', caseSensitive: false).allMatches(lower).toList();
+        if (timeMatches.length >= 2) {
+          int parseHour(RegExpMatch m) {
+            int h = int.parse(m.group(1)!);
+            final isPm = m.group(3)?.toLowerCase() == 'pm';
+            final isAm = m.group(3)?.toLowerCase() == 'am';
+            if (isPm && h < 12) h += 12;
+            if (isAm && h == 12) h = 0;
+            return h;
+          }
+          int parseMin(RegExpMatch m) => m.group(2) != null ? int.parse(m.group(2)!) : 0;
+
+          final startH = parseHour(timeMatches[0]);
+          final startM = parseMin(timeMatches[0]);
+          final endH = parseHour(timeMatches[1]);
+          final endM = parseMin(timeMatches[1]);
+
+          String title = 'Quiet Routine';
+          final titleMatch = RegExp(r'(?:called|named)\s+["\u0027]?([^"\u0027]+)["\u0027]?', caseSensitive: false).firstMatch(userText);
+          if (titleMatch != null) {
+            title = titleMatch.group(1)!.trim();
+          } else if (lower.contains('study')) {
+            title = 'Study Time';
+          } else if (lower.contains('class') || lower.contains('lecture')) {
+            title = 'Classroom Silence';
+          } else if (lower.contains('meeting')) {
+            title = 'Meeting Silence';
+          } else if (lower.contains('sleep') || lower.contains('night')) {
+            title = 'Night Sleep';
+          }
+
+          final res = await _toolsProvider.handleFunctionCall(FunctionCall('createSchedule', {
+            'title': title,
+            'startHour': startH,
+            'startMinute': startM,
+            'endHour': endH,
+            'endMinute': endM,
+            'repeatDays': [1, 2, 3, 4, 5],
+            'mode': 'SILENT',
+          }));
+
+          if (res['success'] == true) {
+            return '✅ Successfully created routine **"$title"**!\n'
+                '• Time: ${startH.toString().padLeft(2, '0')}:${startM.toString().padLeft(2, '0')} – ${endH.toString().padLeft(2, '0')}:${endM.toString().padLeft(2, '0')}\n'
+                '• Days: Weekdays (Mon - Fri)\n'
+                '• Profile: Silent\n'
+                '• Alarm Scheduled: Yes';
+          }
+        }
+      }
+
+      // 5. Check permissions
+      if (lower.contains('permission') || lower.contains('diagnostic') || lower.contains('setup')) {
+        final res = await _toolsProvider.handleFunctionCall(const FunctionCall('checkPermissions', {}));
+        return '🛡️ **Android Automation Permissions**:\n'
+            '• Do Not Disturb: ${res['dndAccessGranted'] == true ? '✅ Granted' : '❌ Missing'}\n'
+            '• Exact Alarms: ${res['exactAlarmAllowed'] == true ? '✅ Allowed' : '❌ Blocked'}\n'
+            '• Battery Optimization: ${res['batteryOptimizationsIgnored'] == true ? '✅ Excluded' : '⚠️ Unrestricted Recommended'}\n'
+            '• Location: ${res['locationPermissionGranted'] == true ? '✅ Granted' : '❌ Missing'}\n'
+            '• Calendar: ${res['calendarPermissionGranted'] == true ? '✅ Granted' : '❌ Missing'}';
+      }
+
+      // 6. Explain state
+      if (lower.contains('why') || lower.contains('explain') || lower.contains('conflict')) {
+        final res = await _toolsProvider.handleFunctionCall(const FunctionCall('explainCurrentState', {}));
+        return '🧠 **SilentSync Rule Engine State**:\n'
+            '• Effective Sound Profile: ${res['effectiveSoundProfile']}\n'
+            '• Highest Priority Rule: ${res['highestPriorityRule']}\n'
+            '• Priority Level: Level ${res['highestPriorityLevel']} / 5\n'
+            '• Explanation: ${res['explanation']}';
+      }
+    } catch (e) {
+      debugPrint('Local intent fallback error: $e');
+    }
+
+    return null;
   }
 
   /// Retry the last failed message.
@@ -270,14 +418,17 @@ Strict Guidelines:
 
     if (msg.contains('network') || msg.contains('socket') || msg.contains('connection') || msg.contains('unreachable')) {
       return '📡 No internet connection available. '
-          'The AI assistant requires an active internet connection to process queries. '
+          'The AI assistant requires an active internet connection to process cloud queries. '
           'All local routines, geofences, and manual sound controls continue working offline.';
     }
 
     if (msg.contains('permission') || msg.contains('unauthenticated') || msg.contains('api_key') || msg.contains('app_check')) {
-      return '🔑 Firebase AI Logic configuration check: '
-          'Ensure the Gemini Developer API is enabled in your Firebase console under AI Logic. '
-          'No paid billing plan is required.';
+      return '🔑 **Firebase AI Logic Activation (Free Tier)**:\n\n'
+          'To enable Gemini 2.0 Flash in your Firebase console:\n'
+          '1. Open https://console.firebase.google.com/project/silencesync-39942/ai-logic\n'
+          '2. Click **Get Started** under **AI Logic**\n'
+          '3. Choose the **Gemini Developer API** (100% Free, no credit card or billing required)\n\n'
+          '💡 In the meantime, local automation commands like *"Set sound to silent"*, *"Check sound mode"*, and *"Create schedule <name> from <time> to <time>"* work directly!';
     }
 
     if (msg.contains('not_found') || msg.contains('model')) {
