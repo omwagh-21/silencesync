@@ -152,7 +152,7 @@ class PhoneStateReceiver : BroadcastReceiver() {
             try {
                 val prefs = context.getSharedPreferences(AlarmHelper.PREFS_NAME, Context.MODE_PRIVATE)
                 val activeSchedId = prefs.getString(AlarmHelper.KEY_ACTIVE_SCHEDULE_ID, null)
-                val activeSchedTitle = prefs.getString(AlarmHelper.KEY_ACTIVE_SCHEDULE_TITLE, "Routine")
+                val activeSchedTitle = prefs.getString(AlarmHelper.KEY_ACTIVE_SCHEDULE_TITLE, "Routine") ?: "Routine"
 
                 if (activeSchedId != null) {
                     // Re-apply active silence routine
