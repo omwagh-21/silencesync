@@ -1,0 +1,116 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:silencesync/features/calls/data/emergency_calls_repository.dart';
+import 'package:silencesync/features/rules/data/rule_engine_service.dart';
+import 'package:silencesync/features/time_rules/domain/models/time_schedule.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
+  group('EmergencyCallsRepository Unit Tests', () {
+    test('normalizePhone formats numbers consistently', () {
+      final repo = EmergencyCallsRepository();
+      expect(repo.normalizePhone('98765-43210'), equals('9876543210'));
+      expect(repo.normalizePhone('(987) 654-3210'), equals('9876543210'));
+      expect(repo.normalizePhone('+1 (555) 019-2834'), equals('15550192834'));
+      expect(repo.normalizePhone('9876543210'), equals('9876543210'));
+    });
+
+    test('VIP contact whitelist bypass triggers emergency override', () async {
+      final repo = EmergencyCallsRepository();
+      await repo.initialize();
+      final engine = RuleEngineService();
+      await engine.initialize();
+      await engine.clearEmergencyOverride();
+
+      // Add VIP contact
+      await repo.addVipContact(
+        const VipContact(
+          id: 'vip_mom',
+          name: 'Mother',
+          phoneNumber: '+91 98765-11111',
+          relationshipTag: 'Mom',
+          avatarColor: Color(0xFFE11D48),
+          isEnabled: true,
+        ),
+      );
+
+      expect(repo.isVip('+91 98765 11111'), isTrue);
+      expect(repo.isVip('9876511111'), isTrue);
+      expect(repo.isVip('9999999999'), isFalse);
+
+      // Process incoming call from VIP
+      final result = await repo.processIncomingCall('9876511111');
+      expect(result, equals('VIP_BYPASS'));
+      expect(engine.emergencyOverride, isNotNull);
+      expect(engine.currentEffectiveMode, equals(SilenceMode.normal));
+    });
+
+    test('Repeat call detection triggers only after required call threshold within interval', () async {
+      final repo = EmergencyCallsRepository();
+      await repo.initialize();
+      final engine = RuleEngineService();
+      await engine.initialize();
+      await engine.clearEmergencyOverride();
+
+      repo.setRepeatCallsEnabled(true);
+      repo.setRepeatCallIntervalMinutes(5);
+      repo.setRequiredCallCount(2);
+
+      const unknownNumber = '9123456789';
+
+      // Call 1 -> Should not trigger override yet
+      final firstCall = await repo.processIncomingCall(unknownNumber);
+      expect(firstCall, equals('IGNORED'));
+      expect(engine.emergencyOverride, isNull);
+
+      // Call 2 within window -> Should trigger emergency override!
+      final secondCall = await repo.processIncomingCall(unknownNumber);
+      expect(secondCall, equals('REPEAT_CALLER_OVERRIDE'));
+      expect(engine.emergencyOverride, isNotNull);
+      expect(engine.currentEffectiveMode, equals(SilenceMode.normal));
+    });
+
+    test('Disabled repeat call detection ignores repeated calls from unknown numbers', () async {
+      final repo = EmergencyCallsRepository();
+      await repo.initialize();
+      final engine = RuleEngineService();
+      await engine.initialize();
+      await engine.clearEmergencyOverride();
+
+      repo.setRepeatCallsEnabled(false);
+
+      const unknownNumber = '9888888888';
+      await repo.processIncomingCall(unknownNumber);
+      final second = await repo.processIncomingCall(unknownNumber);
+
+      expect(second, equals('IGNORED'));
+      expect(engine.emergencyOverride, isNull);
+    });
+
+    test('VipContact JSON roundtrip serialization works', () {
+      const vip = VipContact(
+        id: 'vip_doc',
+        name: 'Dr. Smith',
+        phoneNumber: '+1-800-555-0199',
+        relationshipTag: 'Doctor',
+        avatarColor: Color(0xFF0284C7),
+        isEnabled: true,
+      );
+
+      final json = vip.toJson();
+      final restored = VipContact.fromJson(json);
+
+      expect(restored.id, equals(vip.id));
+      expect(restored.name, equals(vip.name));
+      expect(restored.phoneNumber, equals(vip.phoneNumber));
+      expect(restored.relationshipTag, equals(vip.relationshipTag));
+      expect(restored.isEnabled, isTrue);
+    });
+  });
+}

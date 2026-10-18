@@ -1,197 +1,2202 @@
 import 'package:flutter/material.dart';
+import '../../../core/services/activity_service.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../auth/data/auth_repository.dart';
+import '../../auth/presentation/forgot_password_dialog.dart';
+import '../../auth/presentation/login_screen.dart';
+import '../../location/data/location_repository.dart';
+import '../../sound/presentation/widgets/sound_mode_toggle_group.dart';
+import '../../time_rules/data/schedule_repository.dart';
+import '../../time_rules/domain/models/time_schedule.dart';
+import '../../time_rules/presentation/schedule_edit_sheet.dart';
+import '../../time_rules/presentation/schedules_page.dart';
+import '../../time_rules/presentation/widgets/background_setup_banner.dart';
+import '../../ai_assistant/presentation/ai_assistant_page.dart';
 
-class HomePage extends StatelessWidget {
+class HomePage extends StatefulWidget {
   const HomePage({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    const ink = Color(0xFF17213A);
-    const muted = Color(0xFF75809A);
-    const accent = Color(0xFF4765E8);
+  State<HomePage> createState() => _HomePageState();
+}
 
-    return Scaffold(
-      backgroundColor: const Color(0xFFF6F7FB),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(22, 18, 22, 28),
-          children: [
-            Row(
-              children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(15),
-                  ),
-                  child: const Icon(Icons.graphic_eq_rounded, color: accent),
-                ),
-                const SizedBox(width: 12),
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('SilentSync', style: TextStyle(color: ink, fontSize: 18, fontWeight: FontWeight.w700)),
-                      Text('Your sound, your rules', style: TextStyle(color: muted, fontSize: 12)),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Settings',
-                  onPressed: () {},
-                  icon: const Icon(Icons.tune_rounded, color: ink),
-                ),
-              ],
-            ),
-            const SizedBox(height: 32),
-            const Text('Good afternoon', style: TextStyle(color: muted, fontSize: 14)),
-            const SizedBox(height: 6),
-            const Text(
-              'Stay in control of your sound',
-              style: TextStyle(color: ink, fontSize: 27, height: 1.2, fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 22),
-            Container(
-              padding: const EdgeInsets.all(22),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Color(0xFF506FEF), Color(0xFF354FC4)],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                borderRadius: BorderRadius.circular(24),
-                boxShadow: const [BoxShadow(color: Color(0x294765E8), blurRadius: 22, offset: Offset(0, 10))],
+class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
+  int _currentTabIndex = 0;
+  int _schedulesInitialTab = 0;
+  late final ScheduleRepository _repository;
+  late final AuthRepository _authRepository;
+  late final ActivityService _activityService;
+  late final LocationRepository _locationRepository;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _repository = ScheduleRepository()..initialize();
+    _authRepository = AuthRepository()..initialize();
+    _activityService = ActivityService()..initialize();
+    _locationRepository = LocationRepository()..initialize();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _repository.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _repository.refreshState();
+    } else if (state == AppLifecycleState.paused) {
+      _repository.syncNow();
+    }
+  }
+
+  void _navigateToTab(int tabIndex, [int subTab = 0]) {
+    setState(() {
+      _schedulesInitialTab = subTab;
+      _currentTabIndex = tabIndex;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        _repository,
+        _authRepository,
+        _activityService,
+        _locationRepository,
+        ThemeController.instance,
+      ]),
+      builder: (context, _) {
+        return Scaffold(
+          backgroundColor: isDark ? AppColors.darkBackground : AppColors.lightBackground,
+          body: IndexedStack(
+            index: _currentTabIndex,
+            children: [
+              _HomeDashboardTab(
+                repository: _repository,
+                authRepository: _authRepository,
+                activityService: _activityService,
+                locationRepository: _locationRepository,
+                onNavigateToSchedules: ([int tab = 0]) => _navigateToTab(1, tab),
+                onNavigateToTab: _navigateToTab,
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              SchedulesPage(
+                key: ValueKey(_schedulesInitialTab),
+                repository: _repository,
+                initialTabIndex: _schedulesInitialTab,
+              ),
+              AiAssistantPage(
+                scheduleRepo: _repository,
+                locationRepo: _locationRepository,
+              ),
+              _ActivityHistoryTab(
+                activityService: _activityService,
+              ),
+              _ProfileAndSettingsTab(
+                repository: _repository,
+                authRepository: _authRepository,
+              ),
+            ],
+          ),
+          bottomNavigationBar: NavigationBar(
+            selectedIndex: _currentTabIndex,
+            onDestinationSelected: (idx) => setState(() => _currentTabIndex = idx),
+            backgroundColor: isDark ? AppColors.darkCard : Colors.white,
+            indicatorColor: AppColors.primary.withValues(alpha: isDark ? 0.28 : 0.14),
+            elevation: 3,
+            destinations: const [
+              NavigationDestination(
+                icon: Icon(Icons.home_outlined),
+                selectedIcon: Icon(Icons.home_rounded, color: AppColors.primary),
+                label: 'Home',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.schedule_outlined),
+                selectedIcon: Icon(Icons.schedule_rounded, color: AppColors.primary),
+                label: 'Schedules',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.auto_awesome_outlined),
+                selectedIcon: Icon(Icons.auto_awesome_rounded, color: AppColors.primary),
+                label: 'AI Chat',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.history_rounded),
+                selectedIcon: Icon(Icons.manage_history_rounded, color: AppColors.primary),
+                label: 'Activity',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.person_outline_rounded),
+                selectedIcon: Icon(Icons.person_rounded, color: AppColors.primary),
+                label: 'Profile',
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// TAB 0: HOME DASHBOARD
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _HomeDashboardTab extends StatelessWidget {
+  final ScheduleRepository repository;
+  final AuthRepository authRepository;
+  final ActivityService activityService;
+  final LocationRepository locationRepository;
+  final void Function([int tab]) onNavigateToSchedules;
+  final void Function(int tabIndex, [int subTab]) onNavigateToTab;
+
+  const _HomeDashboardTab({
+    required this.repository,
+    required this.authRepository,
+    required this.activityService,
+    required this.locationRepository,
+    required this.onNavigateToSchedules,
+    required this.onNavigateToTab,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final activeSchedule = repository.activeSchedule;
+    final schedules = repository.schedules;
+    final user = authRepository.currentUser;
+    final activities = activityService.activities;
+    final locations = locationRepository.locations;
+
+    final sortedSchedules = List<TimeSchedule>.from(schedules)
+      ..sort((a, b) {
+        if (a.isCurrentlyActive() && !b.isCurrentlyActive()) return -1;
+        if (!a.isCurrentlyActive() && b.isCurrentlyActive()) return 1;
+        if (a.isEnabled && !b.isEnabled) return -1;
+        if (!a.isEnabled && b.isEnabled) return 1;
+        return a.title.compareTo(b.title);
+      });
+
+    return SafeArea(
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+        children: [
+          // Top Navigation & Branding Bar
+          Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [AppColors.primary, AppColors.secondary],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(14),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.primary.withValues(alpha: 0.28),
+                      blurRadius: 10,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: const Icon(Icons.graphic_eq_rounded, color: Colors.white, size: 22),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text(
+                          'SilentSync',
+                          style: TextStyle(
+                            color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.3,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Container(
+                          width: 7,
+                          height: 7,
+                          decoration: const BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: AppColors.accentGreen,
+                          ),
+                        ),
+                      ],
+                    ),
+                    Text(
+                      'Silence That Understands Your Schedule.',
+                      style: TextStyle(
+                        color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+              // Refresh Icon
+              IconButton(
+                tooltip: 'Refresh Status',
+                onPressed: () => repository.refreshState(),
+                icon: Icon(
+                  Icons.refresh_rounded,
+                  color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                ),
+              ),
+              // Notification Bell with Green Dot
+              Stack(
+                alignment: Alignment.topRight,
                 children: [
-                  Row(
-                    children: [
-                      const Expanded(
-                        child: Text('Sound profile', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w600)),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                        decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(20)),
-                        child: const Text('ACTIVE', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700, letterSpacing: 0.8)),
-                      ),
-                    ],
+                  IconButton(
+                    tooltip: 'Activity History',
+                    onPressed: () => onNavigateToTab(3),
+                    icon: Icon(
+                      Icons.notifications_none_rounded,
+                      color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                    ),
                   ),
-                  const SizedBox(height: 23),
-                  const Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text('Quiet mode', style: TextStyle(color: Colors.white, fontSize: 25, fontWeight: FontWeight.w700)),
-                      Spacer(),
-                      Icon(Icons.nightlight_round, color: Colors.white, size: 28),
-                    ],
-                  ),
-                  const SizedBox(height: 7),
-                  const Text('Notifications are kept calm while you focus.', style: TextStyle(color: Color(0xFFE0E6FF), fontSize: 13)),
-                  const SizedBox(height: 20),
-                  SizedBox(
-                    height: 48,
-                    child: FilledButton.tonalIcon(
-                      style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: accent),
-                      onPressed: () {},
-                      icon: const Icon(Icons.edit_rounded, size: 18),
-                      label: const Text('Manage profile'),
+                  Positioned(
+                    top: 10,
+                    right: 10,
+                    child: Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: AppColors.accentGreen,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: isDark ? AppColors.darkBackground : Colors.white,
+                          width: 1.5,
+                        ),
+                      ),
                     ),
                   ),
                 ],
               ),
-            ),
-            const SizedBox(height: 28),
-            Row(
-              children: [
-                const Expanded(child: Text('Your routines', style: TextStyle(color: ink, fontSize: 18, fontWeight: FontWeight.w700))),
-                TextButton(onPressed: () {}, child: const Text('See all')),
-              ],
-            ),
-            const SizedBox(height: 8),
-            _RoutineTile(
-              icon: Icons.work_outline_rounded,
-              iconColor: const Color(0xFF4765E8),
-              title: 'Focus time',
-              subtitle: 'Weekdays · 9:00 AM – 5:00 PM',
-              enabled: true,
-            ),
-            const SizedBox(height: 12),
-            _RoutineTile(
-              icon: Icons.bedtime_outlined,
-              iconColor: const Color(0xFF9A67D5),
-              title: 'Wind down',
-              subtitle: 'Every day · 10:00 PM – 7:00 AM',
-              enabled: false,
-            ),
-            const SizedBox(height: 18),
-            OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: accent,
-                minimumSize: const Size.fromHeight(52),
-                side: const BorderSide(color: Color(0xFFD9DFF2)),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              // Profile Shortcut Avatar
+              GestureDetector(
+                onTap: () => onNavigateToTab(4),
+                child: Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: const LinearGradient(
+                      colors: [AppColors.primary, AppColors.secondary],
+                    ),
+                    border: Border.all(
+                      color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+                      width: 1.5,
+                    ),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    user?.initials ?? 'G',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
               ),
-              onPressed: () {},
-              icon: const Icon(Icons.add_rounded),
-              label: const Text('Create a routine'),
-            ),
-          ],
-        ),
-      ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: 0,
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home_rounded), label: 'Home'),
-          NavigationDestination(icon: Icon(Icons.schedule_outlined), selectedIcon: Icon(Icons.schedule_rounded), label: 'Schedules'),
-          NavigationDestination(icon: Icon(Icons.person_outline_rounded), selectedIcon: Icon(Icons.person_rounded), label: 'Profile'),
+            ],
+          ),
+          const SizedBox(height: 20),
+
+          // User Greeting & Project Headline
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      user != null ? 'Welcome, ${user.displayName}' : 'Good day',
+                      style: TextStyle(
+                        color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Stay in control of your sound',
+                      style: TextStyle(
+                        color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                        fontSize: 25,
+                        height: 1.2,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+
+          // Background setup & battery protection banner
+          BackgroundSetupBanner(repository: repository),
+
+          // Prominent Hero Sound Profile Card
+          _SoundProfileCard(
+            activeSchedule: activeSchedule,
+            nativeRingerMode: repository.nativeState.ringerMode,
+            onRestoreSound: () => repository.restoreSoundNow(),
+            onManageSchedules: () => onNavigateToSchedules(0),
+          ),
+          const SizedBox(height: 16),
+
+          // Three Visually Distinct Sound Mode Controls: Normal, Vibrate, Silent
+          SoundModeToggleGroup(
+            currentMode: repository.nativeState.ringerMode,
+            isDndGranted: repository.isDndGranted,
+            onSelectNormalMode: () => repository.restoreSoundNow(),
+            onSelectSilenceMode: (mode) => repository.testSilenceMode(mode),
+            onRequestDnd: () => repository.requestDndAccess(),
+          ),
+          const SizedBox(height: 18),
+
+          // AI Assistant Quick Access Card
+          _AiAssistantQuickCard(
+            onTap: () => onNavigateToTab(2),
+          ),
+          const SizedBox(height: 18),
+
+          // Summary Cards: Schedules, Saved Locations, Upcoming Meetings
+          Row(
+            children: [
+              Expanded(
+                child: _SummaryCard(
+                  title: 'Schedules',
+                  count: '${schedules.where((s) => s.isEnabled).length} Active',
+                  subtitle: '${schedules.length} total routines',
+                  icon: Icons.alarm_rounded,
+                  accentColor: AppColors.primary,
+                  onTap: () => onNavigateToSchedules(0),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _SummaryCard(
+                  title: 'Locations',
+                  count: '${locations.where((l) => l.isEnabled).length} Zones',
+                  subtitle: '${locations.length} geofences',
+                  icon: Icons.place_rounded,
+                  accentColor: AppColors.accentGreen,
+                  onTap: () => onNavigateToSchedules(2),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _SummaryCard(
+                  title: 'Meetings',
+                  count: 'Auto-Sync',
+                  subtitle: 'Calendar active',
+                  icon: Icons.calendar_month_rounded,
+                  accentColor: AppColors.violetAccent,
+                  onTap: () => onNavigateToSchedules(1),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 20),
+
+          // Routines Section Header (Sorted by active / enabled)
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Your routines',
+                  style: TextStyle(
+                    color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.2,
+                  ),
+                ),
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                tooltip: 'Create Routine',
+                icon: const Icon(Icons.add_circle_outline_rounded, color: AppColors.primary, size: 20),
+                onPressed: () => ScheduleEditSheet.show(
+                  context,
+                  onSave: (newSchedule) => repository.addSchedule(newSchedule),
+                ),
+              ),
+              TextButton(
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.primary,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
+                onPressed: () => onNavigateToSchedules(0),
+                child: Text('See all (${schedules.length})', style: const TextStyle(fontWeight: FontWeight.w700)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+
+          if (schedules.isEmpty)
+            Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                color: isDark ? AppColors.darkCard : Colors.white,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.schedule_rounded, color: AppColors.primary.withValues(alpha: 0.5)),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'No routines created yet. Tap + to set a silence routine.',
+                      style: TextStyle(
+                        color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else
+            for (final schedule in sortedSchedules.take(2))
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: _RoutineTile(
+                  schedule: schedule,
+                  onToggle: (val) => repository.toggleSchedule(schedule.id, val),
+                ),
+              ),
+          const SizedBox(height: 18),
+
+          // Recent Activity Preview Section
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Recent activity',
+                  style: TextStyle(
+                    color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.2,
+                  ),
+                ),
+              ),
+              TextButton(
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.primary,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
+                onPressed: () => onNavigateToTab(3),
+                child: const Text('View history', style: TextStyle(fontWeight: FontWeight.w700)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+
+          if (activities.isEmpty)
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: isDark ? AppColors.darkCard : Colors.white,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.history_rounded, color: AppColors.primary.withValues(alpha: 0.5)),
+                  const SizedBox(width: 12),
+                  Text(
+                    'No sound changes recorded yet today.',
+                    style: TextStyle(
+                      color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else
+            _RecentActivityTile(activity: activities.first),
         ],
       ),
     );
   }
 }
 
-class _RoutineTile extends StatelessWidget {
-  const _RoutineTile({
-    required this.icon,
-    required this.iconColor,
-    required this.title,
-    required this.subtitle,
-    required this.enabled,
-  });
+// ─────────────────────────────────────────────────────────────────────────────
+// SOUND PROFILE CARD
+// ─────────────────────────────────────────────────────────────────────────────
 
-  final IconData icon;
-  final Color iconColor;
-  final String title;
-  final String subtitle;
-  final bool enabled;
+class _SoundProfileCard extends StatelessWidget {
+  final TimeSchedule? activeSchedule;
+  final String nativeRingerMode;
+  final VoidCallback onRestoreSound;
+  final VoidCallback onManageSchedules;
+
+  const _SoundProfileCard({
+    required this.activeSchedule,
+    required this.nativeRingerMode,
+    required this.onRestoreSound,
+    required this.onManageSchedules,
+  });
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isActive = activeSchedule != null;
+
+    if (isActive) {
+      return Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            colors: [Color(0xFF4338CA), Color(0xFF312E81)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(24),
+          boxShadow: [
+            BoxShadow(
+              color: AppColors.primary.withValues(alpha: 0.35),
+              blurRadius: 20,
+              offset: const Offset(0, 8),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Sound profile',
+                    style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700),
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: AppColors.accentGreen,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: const Text(
+                    'ACTIVE',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.8,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 18),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(
+                  child: Text(
+                    activeSchedule!.title,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 23,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.3,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const Icon(Icons.nightlight_round, color: Colors.white, size: 26),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Silenced (${activeSchedule!.mode.label}) until ${activeSchedule!.formatTime(activeSchedule!.endHour, activeSchedule!.endMinute)}',
+              style: const TextStyle(color: Color(0xFFE0E7FF), fontSize: 13),
+            ),
+            const SizedBox(height: 18),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton.tonalIcon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: AppColors.primary,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                    ),
+                    onPressed: onRestoreSound,
+                    icon: const Icon(Icons.volume_up_rounded, size: 18),
+                    label: const Text('Restore Sound', style: TextStyle(fontWeight: FontWeight.w700)),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                IconButton.filledTonal(
+                  style: IconButton.styleFrom(
+                    backgroundColor: Colors.white24,
+                    foregroundColor: Colors.white,
+                  ),
+                  tooltip: 'Manage',
+                  onPressed: onManageSchedules,
+                  icon: const Icon(Icons.tune_rounded),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
+
+    // Normal sound profile
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18)),
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: isDark ? AppColors.darkCard : Colors.white,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(
+          color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: isDark ? const Color(0x1F000000) : const Color(0x0C17213A),
+            blurRadius: 18,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Sound profile',
+                  style: TextStyle(
+                    color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: AppColors.primary.withValues(alpha: isDark ? 0.25 : 0.12),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  'NORMAL ($nativeRingerMode)',
+                  style: const TextStyle(
+                    color: AppColors.primaryLight,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.8,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                'Normal mode',
+                style: TextStyle(
+                  color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                  fontSize: 22,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const Spacer(),
+              const Icon(Icons.notifications_active_outlined, color: AppColors.primary, size: 26),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Your ringer and notification sounds are active. Schedules will silence when due.',
+            style: TextStyle(
+              color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+              fontSize: 12.5,
+            ),
+          ),
+          const SizedBox(height: 18),
+          SizedBox(
+            height: 48,
+            width: double.infinity,
+            child: FilledButton.tonalIcon(
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.primary.withValues(alpha: isDark ? 0.2 : 0.1),
+                foregroundColor: isDark ? AppColors.primaryLight : AppColors.primary,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              ),
+              onPressed: onManageSchedules,
+              icon: const Icon(Icons.schedule_rounded, size: 18),
+              label: const Text('View & Manage Routines', style: TextStyle(fontWeight: FontWeight.w700)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// AI ASSISTANT QUICK CARD
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _AiAssistantQuickCard extends StatelessWidget {
+  final VoidCallback onTap;
+
+  const _AiAssistantQuickCard({required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: isDark
+              ? [const Color(0xFF312E81), const Color(0xFF1E1B4B)]
+              : [const Color(0xFFEEF2FF), const Color(0xFFE0E7FF)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: isDark ? const Color(0xFF4338CA).withValues(alpha: 0.6) : const Color(0xFFC7D2FE),
+          width: 1.2,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF6366F1).withValues(alpha: isDark ? 0.2 : 0.08),
+            blurRadius: 16,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(20),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                        borderRadius: BorderRadius.circular(11),
+                        boxShadow: [
+                          BoxShadow(
+                            color: const Color(0xFF6366F1).withValues(alpha: 0.35),
+                            blurRadius: 8,
+                            offset: const Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      child: const Icon(
+                        Icons.auto_awesome_rounded,
+                        color: Colors.white,
+                        size: 20,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Text(
+                                'SilentSync AI Assistant',
+                                style: TextStyle(
+                                  color: isDark ? Colors.white : const Color(0xFF1E1B4B),
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: -0.2,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF10B981).withValues(alpha: 0.15),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: const Text(
+                                  'FREE',
+                                  style: TextStyle(
+                                    color: Color(0xFF10B981),
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 0.5,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 1),
+                          Text(
+                            'Control routines & diagnose modes with natural language',
+                            style: TextStyle(
+                              color: isDark ? const Color(0xFFC7D2FE) : const Color(0xFF4F46E5),
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.all(6),
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? Colors.white.withValues(alpha: 0.08)
+                            : Colors.white.withValues(alpha: 0.6),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        Icons.arrow_forward_ios_rounded,
+                        size: 13,
+                        color: isDark ? const Color(0xFF818CF8) : const Color(0xFF6366F1),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    _buildPromptChip(isDark, '"Silence tomorrow 9-1"'),
+                    _buildPromptChip(isDark, '"Why is phone silent?"'),
+                    _buildPromptChip(isDark, '"Check active rules"'),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPromptChip(bool isDark, String text) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: isDark
+            ? Colors.black.withValues(alpha: 0.25)
+            : Colors.white.withValues(alpha: 0.8),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: isDark
+              ? const Color(0xFF6366F1).withValues(alpha: 0.3)
+              : const Color(0xFFC7D2FE).withValues(alpha: 0.8),
+          width: 0.8,
+        ),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          color: isDark ? const Color(0xFFE0E7FF) : const Color(0xFF3730A3),
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SUMMARY CARD
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _SummaryCard extends StatelessWidget {
+  final String title;
+  final String count;
+  final String subtitle;
+  final IconData icon;
+  final Color accentColor;
+  final VoidCallback onTap;
+
+  const _SummaryCard({
+    required this.title,
+    required this.count,
+    required this.subtitle,
+    required this.icon,
+    required this.accentColor,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return Material(
+      color: isDark ? AppColors.darkCard : Colors.white,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: isDark ? const Color(0x1F000000) : const Color(0x0617213A),
+                blurRadius: 8,
+                offset: const Offset(0, 3),
+              ),
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: accentColor.withValues(alpha: isDark ? 0.25 : 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(icon, color: accentColor, size: 18),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                title,
+                style: TextStyle(
+                  color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                count,
+                style: TextStyle(
+                  color: accentColor,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                subtitle,
+                style: TextStyle(
+                  color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                  fontSize: 9.5,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ROUTINE TILE
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _RoutineTile extends StatelessWidget {
+  final TimeSchedule schedule;
+  final ValueChanged<bool> onToggle;
+
+  const _RoutineTile({
+    required this.schedule,
+    required this.onToggle,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isActive = schedule.isCurrentlyActive();
+    final accentColor = schedule.accentColor;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      decoration: BoxDecoration(
+        color: isDark ? AppColors.darkCard : Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: isActive
+              ? accentColor.withValues(alpha: 0.6)
+              : (isDark ? AppColors.darkBorder : AppColors.lightBorder),
+          width: isActive ? 1.5 : 1,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: isDark ? const Color(0x1F000000) : const Color(0x0617213A),
+            blurRadius: 8,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
       child: Row(
         children: [
           Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(color: iconColor.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(14)),
-            child: Icon(icon, color: iconColor),
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              color: accentColor.withValues(alpha: isDark ? 0.25 : 0.12),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(schedule.iconData, color: accentColor, size: 20),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        schedule.title,
+                        style: TextStyle(
+                          color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 14.5,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (isActive) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: AppColors.accentGreen.withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: const Text(
+                          'ACTIVE',
+                          style: TextStyle(
+                            color: AppColors.accentGreen,
+                            fontSize: 9,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  '${schedule.formattedDays} · ${schedule.formattedTimeRange}',
+                  style: TextStyle(
+                    color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                    fontSize: 11.5,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Switch.adaptive(
+            value: schedule.isEnabled,
+            onChanged: onToggle,
+            activeTrackColor: accentColor,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// RECENT ACTIVITY TILE
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _RecentActivityTile extends StatelessWidget {
+  final ActivityItem activity;
+
+  const _RecentActivityTile({required this.activity});
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: isDark ? AppColors.darkCard : Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: activity.color.withValues(alpha: isDark ? 0.22 : 0.12),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(activity.icon, color: activity.color, size: 18),
           ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: const TextStyle(color: Color(0xFF17213A), fontWeight: FontWeight.w600)),
-                const SizedBox(height: 4),
-                Text(subtitle, style: const TextStyle(color: Color(0xFF75809A), fontSize: 11)),
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        activity.title,
+                        style: TextStyle(
+                          color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (activity.statusLabel != null) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: activity.color.withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          activity.statusLabel!,
+                          style: TextStyle(
+                            color: activity.color,
+                            fontSize: 8.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  activity.subtitle,
+                  style: TextStyle(
+                    color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                    fontSize: 11,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ],
             ),
           ),
-          Switch(value: enabled, onChanged: (_) {}),
+          const SizedBox(width: 8),
+          Text(
+            activity.relativeTime,
+            style: TextStyle(
+              color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+              fontSize: 10,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
         ],
+      ),
+    );
+  }
+}
+
+
+// ─────────────────────────────────────────────────────────────────────────────
+// TAB 2: ACTIVITY HISTORY
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _ActivityHistoryTab extends StatefulWidget {
+  final ActivityService activityService;
+
+  const _ActivityHistoryTab({required this.activityService});
+
+  @override
+  State<_ActivityHistoryTab> createState() => _ActivityHistoryTabState();
+}
+
+class _ActivityHistoryTabState extends State<_ActivityHistoryTab> {
+  int _selectedFilterIndex = 0; // 0: All, 1: Schedules, 2: Locations, 3: Meetings, 4: Sound
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return ListenableBuilder(
+      listenable: widget.activityService,
+      builder: (context, _) {
+        final allActivities = widget.activityService.activities;
+
+        final filtered = allActivities.where((a) {
+          if (_selectedFilterIndex == 1) return a.type == ActivityType.schedule;
+          if (_selectedFilterIndex == 2) return a.type == ActivityType.location;
+          if (_selectedFilterIndex == 3) return a.type == ActivityType.meeting;
+          if (_selectedFilterIndex == 4) return a.type == ActivityType.sound || a.type == ActivityType.call;
+          return true;
+        }).toList();
+
+        return SafeArea(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Header
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: isDark ? AppColors.darkCard : Colors.white,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+                        ),
+                      ),
+                      child: const Icon(Icons.manage_history_rounded, color: AppColors.primary),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Activity History',
+                            style: TextStyle(
+                              color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                              fontSize: 20,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.3,
+                            ),
+                          ),
+                          Text(
+                            'Timeline of silent mode & trigger events',
+                            style: TextStyle(
+                              color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Clear History',
+                      icon: const Icon(Icons.delete_outline_rounded, color: Color(0xFFEF4444)),
+                      onPressed: () async {
+                        final confirm = await showDialog<bool>(
+                          context: context,
+                          builder: (ctx) => AlertDialog(
+                            backgroundColor: isDark ? AppColors.darkCard : Colors.white,
+                            title: const Text('Clear Activity Log?'),
+                            content: const Text('This will delete all past ringer event records on this device.'),
+                            actions: [
+                              TextButton(
+                                onPressed: () => Navigator.pop(ctx, false),
+                                child: const Text('Cancel'),
+                              ),
+                              FilledButton(
+                                style: FilledButton.styleFrom(backgroundColor: const Color(0xFFEF4444)),
+                                onPressed: () => Navigator.pop(ctx, true),
+                                child: const Text('Clear'),
+                              ),
+                            ],
+                          ),
+                        );
+                        if (confirm == true) {
+                          await widget.activityService.clearActivities();
+                        }
+                      },
+                    ),
+                  ],
+                ),
+              ),
+
+              // Filter Chips
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                child: Row(
+                  children: [
+                    _FilterChip(
+                      label: 'All (${allActivities.length})',
+                      isSelected: _selectedFilterIndex == 0,
+                      onTap: () => setState(() => _selectedFilterIndex = 0),
+                    ),
+                    const SizedBox(width: 8),
+                    _FilterChip(
+                      label: 'Schedules',
+                      icon: Icons.alarm_rounded,
+                      isSelected: _selectedFilterIndex == 1,
+                      onTap: () => setState(() => _selectedFilterIndex = 1),
+                    ),
+                    const SizedBox(width: 8),
+                    _FilterChip(
+                      label: 'Locations',
+                      icon: Icons.place_rounded,
+                      isSelected: _selectedFilterIndex == 2,
+                      onTap: () => setState(() => _selectedFilterIndex = 2),
+                    ),
+                    const SizedBox(width: 8),
+                    _FilterChip(
+                      label: 'Meetings',
+                      icon: Icons.calendar_today_rounded,
+                      isSelected: _selectedFilterIndex == 3,
+                      onTap: () => setState(() => _selectedFilterIndex = 3),
+                    ),
+                    const SizedBox(width: 8),
+                    _FilterChip(
+                      label: 'Sound & Calls',
+                      icon: Icons.volume_up_rounded,
+                      isSelected: _selectedFilterIndex == 4,
+                      onTap: () => setState(() => _selectedFilterIndex = 4),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 6),
+
+              // Timeline Items
+              Expanded(
+                child: filtered.isEmpty
+                    ? Center(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.inbox_rounded,
+                              size: 48,
+                              color: isDark ? AppColors.darkBorder : const Color(0xFFCBD5E1),
+                            ),
+                            const SizedBox(height: 14),
+                            Text(
+                              _selectedFilterIndex == 0 ? 'No activity recorded yet' : 'No events in this category',
+                              style: TextStyle(
+                                color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 16,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              _selectedFilterIndex == 0
+                                  ? 'Actions with phone ringers, routines, and quiet zones appear here.'
+                                  : 'No events matching this filter. Switch to All to see other activities.',
+                              style: TextStyle(
+                                color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                                fontSize: 12.5,
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                          ],
+                        ),
+                      )
+                    : ListView.builder(
+                        padding: const EdgeInsets.fromLTRB(20, 6, 20, 24),
+                        itemCount: filtered.length,
+                        itemBuilder: (context, idx) {
+                          final item = filtered[idx];
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: _ActivityTimelineCard(item: item),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _FilterChip extends StatelessWidget {
+  final String label;
+  final IconData? icon;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  const _FilterChip({
+    required this.label,
+    this.icon,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return Material(
+      color: isSelected
+          ? AppColors.primary
+          : (isDark ? AppColors.darkCard : Colors.white),
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: isSelected
+                  ? AppColors.primary
+                  : (isDark ? AppColors.darkBorder : AppColors.lightBorder),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (icon != null) ...[
+                Icon(
+                  icon,
+                  size: 14,
+                  color: isSelected
+                      ? Colors.white
+                      : (isDark ? AppColors.darkTextSecondary : AppColors.textSecondary),
+                ),
+                const SizedBox(width: 6),
+              ],
+              Text(
+                label,
+                style: TextStyle(
+                  color: isSelected
+                      ? Colors.white
+                      : (isDark ? AppColors.darkTextPrimary : AppColors.textPrimary),
+                  fontSize: 12.5,
+                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ActivityTimelineCard extends StatelessWidget {
+  final ActivityItem item;
+
+  const _ActivityTimelineCard({required this.item});
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: isDark ? AppColors.darkCard : Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: isDark ? const Color(0x1F000000) : const Color(0x0617213A),
+            blurRadius: 8,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: item.color.withValues(alpha: isDark ? 0.25 : 0.12),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Icon(item.icon, color: item.color, size: 22),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        item.title,
+                        style: TextStyle(
+                          color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    Text(
+                      item.relativeTime,
+                      style: TextStyle(
+                        color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  item.subtitle,
+                  style: TextStyle(
+                    color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                    fontSize: 12.5,
+                    height: 1.35,
+                  ),
+                ),
+                if (item.statusLabel != null) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: item.color.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      item.statusLabel!,
+                      style: TextStyle(
+                        color: item.color,
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.5,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// TAB 3: PROFILE AND SETTINGS
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _ProfileAndSettingsTab extends StatelessWidget {
+  final ScheduleRepository repository;
+  final AuthRepository authRepository;
+
+  const _ProfileAndSettingsTab({
+    required this.repository,
+    required this.authRepository,
+  });
+
+  Future<void> _handleSignOut(BuildContext context) async {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: isDark ? AppColors.darkCard : Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: BorderSide(color: isDark ? AppColors.darkBorder : AppColors.lightBorder),
+        ),
+        title: Text(
+          'Sign Out?',
+          style: TextStyle(
+            color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        content: Text(
+          'Are you sure you want to sign out of SilentSync? Your routines will remain saved on this device.',
+          style: TextStyle(
+            color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+            fontSize: 13.5,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFEF4444),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Sign Out'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true && context.mounted) {
+      await authRepository.signOut();
+      if (!context.mounted) return;
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute<void>(builder: (_) => const LoginScreen()),
+        (route) => false,
+      );
+    }
+  }
+
+  void _showEditNameDialog(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final user = authRepository.currentUser;
+    final controller = TextEditingController(text: user?.displayName ?? '');
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: isDark ? AppColors.darkCard : Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Text(
+          'Edit Profile Name',
+          style: TextStyle(
+            color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        content: TextField(
+          controller: controller,
+          decoration: InputDecoration(
+            labelText: 'Display Name',
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            onPressed: () async {
+              final newName = controller.text.trim();
+              if (newName.isNotEmpty) {
+                await authRepository.updateProfile(displayName: newName);
+              }
+              if (ctx.mounted) Navigator.pop(ctx);
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final user = authRepository.currentUser;
+
+    return SafeArea(
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
+        children: [
+          Text(
+            'Profile & Settings',
+            style: TextStyle(
+              color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+              fontSize: 22,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.3,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Account information & theme preferences.',
+            style: TextStyle(
+              color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+              fontSize: 12,
+            ),
+          ),
+          const SizedBox(height: 20),
+
+          // User Profile Card
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: isDark ? AppColors.darkCard : Colors.white,
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(
+                color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: isDark ? const Color(0x1F000000) : const Color(0x0C17213A),
+                  blurRadius: 16,
+                  offset: const Offset(0, 6),
+                ),
+              ],
+            ),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 56,
+                      height: 56,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: const LinearGradient(
+                          colors: [AppColors.primary, AppColors.secondary],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: AppColors.primary.withValues(alpha: 0.35),
+                            blurRadius: 14,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        user?.initials ?? 'G',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 22,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.5,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  user?.displayName ?? 'Guest User',
+                                  style: TextStyle(
+                                    color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: (user?.isAnonymous ?? true)
+                                      ? const Color(0xFFFFF3E0)
+                                      : AppColors.accentGreen.withValues(alpha: 0.15),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Text(
+                                  (user?.isAnonymous ?? true) ? 'GUEST' : 'ACTIVE',
+                                  style: TextStyle(
+                                    color: (user?.isAnonymous ?? true)
+                                        ? const Color(0xFFE65100)
+                                        : AppColors.accentGreen,
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 0.5,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            user?.email ?? 'guest@silencesync.app',
+                            style: TextStyle(
+                              color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                              fontSize: 12.5,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Edit Name',
+                      icon: const Icon(Icons.edit_outlined, size: 20),
+                      onPressed: () => _showEditNameDialog(context),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Divider(
+                  height: 1,
+                  color: isDark ? AppColors.darkBorder : const Color(0xFFF0F3F9),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    if (user?.isAnonymous ?? true) ...[
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.primary,
+                            side: BorderSide(
+                              color: isDark ? AppColors.darkBorder : const Color(0xFFD3DDF8),
+                            ),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                          ),
+                          onPressed: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => const LoginScreen(),
+                              ),
+                            );
+                          },
+                          icon: const Icon(Icons.person_add_rounded, size: 16),
+                          label: const Text('Sign Up', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                    ] else ...[
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.primary,
+                            side: BorderSide(
+                              color: isDark ? AppColors.darkBorder : const Color(0xFFD3DDF8),
+                            ),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                          ),
+                          onPressed: () => ForgotPasswordDialog.show(context, authRepository),
+                          icon: const Icon(Icons.lock_reset_rounded, size: 16),
+                          label: const Text('Reset Password', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFFEF4444),
+                          side: BorderSide(
+                            color: isDark ? const Color(0x44EF4444) : const Color(0xFFFFCDD2),
+                          ),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                        ),
+                        onPressed: () => _handleSignOut(context),
+                        icon: const Icon(Icons.logout_rounded, size: 16),
+                        label: const Text('Sign Out', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+
+          // Theme Selector Card
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: isDark ? AppColors.darkCard : Colors.white,
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(
+                color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: isDark ? const Color(0x1F000000) : const Color(0x0C17213A),
+                  blurRadius: 16,
+                  offset: const Offset(0, 6),
+                ),
+              ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: AppColors.violetAccent.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(Icons.palette_outlined, color: AppColors.violetAccent, size: 22),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Appearance & Theme',
+                            style: TextStyle(
+                              color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Text(
+                            'Select light, dark, or system mode',
+                            style: TextStyle(
+                              color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _ThemeModeOption(
+                        label: 'Light',
+                        icon: Icons.light_mode_rounded,
+                        isSelected: ThemeController.instance.themeMode == ThemeMode.light,
+                        onTap: () => ThemeController.instance.setThemeMode(ThemeMode.light),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _ThemeModeOption(
+                        label: 'Dark',
+                        icon: Icons.dark_mode_rounded,
+                        isSelected: ThemeController.instance.themeMode == ThemeMode.dark,
+                        onTap: () => ThemeController.instance.setThemeMode(ThemeMode.dark),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _ThemeModeOption(
+                        label: 'System',
+                        icon: Icons.brightness_auto_rounded,
+                        isSelected: ThemeController.instance.themeMode == ThemeMode.system,
+                        onTap: () => ThemeController.instance.setThemeMode(ThemeMode.system),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+
+          // Manual Sound Testing
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: isDark ? AppColors.darkCard : Colors.white,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'MANUAL HARDWARE TEST',
+                  style: TextStyle(
+                    color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.1,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  'Quickly toggle phone audio modes to verify your device hardware responds:',
+                  style: TextStyle(
+                    color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                    fontSize: 13,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => repository.testSilenceMode(SilenceMode.silent),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                        child: const Text('Silent'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => repository.testSilenceMode(SilenceMode.vibrate),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                        child: const Text('Vibrate'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: () => repository.restoreSoundNow(),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.primary,
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                        child: const Text('Normal'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+
+          // App Footer
+          Center(
+            child: Text(
+              'SilentSync v2.0 · Final Year Engineering Project\nSilence That Understands Your Schedule.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                fontSize: 11,
+                height: 1.5,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ThemeModeOption extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  const _ThemeModeOption({
+    required this.label,
+    required this.icon,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return Material(
+      color: isSelected
+          ? AppColors.primary
+          : (isDark ? AppColors.darkBackground : const Color(0xFFF1F5F9)),
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: isSelected
+                  ? AppColors.primary
+                  : (isDark ? AppColors.darkBorder : AppColors.lightBorder),
+            ),
+          ),
+          child: Column(
+            children: [
+              Icon(
+                icon,
+                size: 20,
+                color: isSelected
+                    ? Colors.white
+                    : (isDark ? AppColors.darkTextPrimary : AppColors.textPrimary),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                label,
+                style: TextStyle(
+                  color: isSelected
+                      ? Colors.white
+                      : (isDark ? AppColors.darkTextPrimary : AppColors.textPrimary),
+                  fontSize: 12,
+                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

@@ -1,0 +1,489 @@
+import 'package:flutter/foundation.dart';
+import 'package:firebase_ai/firebase_ai.dart';
+
+import 'package:silencesync/features/time_rules/domain/models/time_schedule.dart';
+import 'package:silencesync/features/time_rules/data/schedule_repository.dart';
+import 'package:silencesync/features/rules/data/rule_engine_service.dart';
+import 'package:silencesync/features/rules/domain/models/active_rule.dart';
+import 'package:silencesync/features/location/data/location_repository.dart';
+import 'package:silencesync/features/meetings/data/meeting_repository.dart';
+import 'package:silencesync/core/services/sound_scheduler_service.dart';
+
+/// Defines all the function-calling tools that the Gemini model can invoke,
+/// and dispatches those calls to the real application services.
+class AiToolsProvider {
+  final ScheduleRepository _scheduleRepo;
+  final RuleEngineService _ruleEngine;
+  final LocationRepository _locationRepo;
+  final MeetingRepository _meetingRepo;
+  final SoundSchedulerService _soundService;
+
+  AiToolsProvider({
+    required ScheduleRepository scheduleRepo,
+    required RuleEngineService ruleEngine,
+    required LocationRepository locationRepo,
+    required MeetingRepository meetingRepo,
+    required SoundSchedulerService soundService,
+  })  : _scheduleRepo = scheduleRepo,
+        _ruleEngine = ruleEngine,
+        _locationRepo = locationRepo,
+        _meetingRepo = meetingRepo,
+        _soundService = soundService;
+
+  /// Returns the list of Tool declarations the Gemini model is given.
+  List<Tool> get tools => [
+        Tool.functionDeclarations([
+          // 1. Get current sound profile
+          FunctionDeclaration(
+            'getCurrentSoundProfile',
+            'Returns the current device ringer mode (NORMAL, VIBRATE, SILENT, or DND) and whether any automation rule is currently active.',
+            parameters: {},
+          ),
+
+          // 2. Set sound mode
+          FunctionDeclaration(
+            'setSoundMode',
+            'Changes the device sound profile to the specified mode. Valid modes: normal, vibrate, silent, dnd. Returns success status.',
+            parameters: {
+              'mode': Schema.enumString(
+                enumValues: ['normal', 'vibrate', 'silent', 'dnd'],
+                description: 'The desired sound mode to set.',
+              ),
+            },
+          ),
+
+          // 3. Get active automation rules
+          FunctionDeclaration(
+            'getActiveRules',
+            'Returns all currently active automation rules from the Smart Rule Engine, including their priority level, source (schedule/geofence/meeting/manual/emergency), requested mode, and expiration time.',
+            parameters: {},
+          ),
+
+          // 4. Get all time schedules
+          FunctionDeclaration(
+            'getAllSchedules',
+            'Returns all saved time-based schedules (routines), including their title, start/end times, repeat days, enabled/disabled status, and silence mode.',
+            parameters: {},
+          ),
+
+          // 5. Create a new time schedule
+          FunctionDeclaration(
+            'createSchedule',
+            'Creates a new time-based silence schedule. Requires title, start time, end time, repeat days, and silence mode. Returns the created schedule details.',
+            parameters: {
+              'title': Schema.string(
+                description: 'Human-readable name for the schedule, e.g. "College Hours" or "Sleep Time".',
+              ),
+              'startHour': Schema.integer(
+                description: 'Start hour in 24-hour format (0-23).',
+              ),
+              'startMinute': Schema.integer(
+                description: 'Start minute (0-59).',
+              ),
+              'endHour': Schema.integer(
+                description: 'End hour in 24-hour format (0-23).',
+              ),
+              'endMinute': Schema.integer(
+                description: 'End minute (0-59).',
+              ),
+              'repeatDays': Schema.array(
+                items: Schema.integer(description: 'Day of week: 1=Monday, 2=Tuesday, ..., 7=Sunday.'),
+                description: 'List of days to repeat. Empty for one-time schedule. [1,2,3,4,5] for weekdays.',
+              ),
+              'mode': Schema.enumString(
+                enumValues: ['normal', 'vibrate', 'silent', 'dnd'],
+                description: 'Sound mode to apply during this schedule.',
+              ),
+            },
+          ),
+
+          // 6. Toggle (enable/disable) a schedule
+          FunctionDeclaration(
+            'toggleSchedule',
+            'Enables or disables an existing schedule by its ID. Returns updated status.',
+            parameters: {
+              'scheduleId': Schema.string(
+                description: 'The unique ID of the schedule to toggle.',
+              ),
+              'enabled': Schema.boolean(
+                description: 'True to enable, false to disable the schedule.',
+              ),
+            },
+          ),
+
+          // 7. Delete a schedule
+          FunctionDeclaration(
+            'deleteSchedule',
+            'Permanently deletes a schedule by its ID. This cannot be undone.',
+            parameters: {
+              'scheduleId': Schema.string(
+                description: 'The unique ID of the schedule to delete.',
+              ),
+            },
+          ),
+
+          // 8. Get saved location geofences
+          FunctionDeclaration(
+            'getLocationGeofences',
+            'Returns all saved location-based geofence rules, including name, address, coordinates, radius, silence mode, and whether the user is currently inside each zone.',
+            parameters: {},
+          ),
+
+          // 9. Get upcoming meetings
+          FunctionDeclaration(
+            'getUpcomingMeetings',
+            'Returns the list of upcoming calendar meetings/quiet zones that have been synced from the device calendar.',
+            parameters: {},
+          ),
+
+          // 10. Check Android permissions status
+          FunctionDeclaration(
+            'checkPermissions',
+            'Checks the status of all required Android permissions: DND access, exact alarms, battery optimization, notifications, location, background service, calendar, and phone/call permissions.',
+            parameters: {},
+          ),
+
+          // 11. Explain why the phone is in its current state
+          FunctionDeclaration(
+            'explainCurrentState',
+            'Returns a detailed explanation of why the phone is currently in its sound state, including the winning rule, all active rules in the priority stack, and any conflicts.',
+            parameters: {},
+          ),
+        ]),
+      ];
+
+  /// Dispatches a function call from Gemini to the real application service.
+  /// Returns a Map result that will be sent back to the model.
+  Future<Map<String, Object?>> handleFunctionCall(FunctionCall call) async {
+    try {
+      switch (call.name) {
+        case 'getCurrentSoundProfile':
+          return await _getCurrentSoundProfile();
+        case 'setSoundMode':
+          return await _setSoundMode(call.args);
+        case 'getActiveRules':
+          return _getActiveRules();
+        case 'getAllSchedules':
+          return _getAllSchedules();
+        case 'createSchedule':
+          return await _createSchedule(call.args);
+        case 'toggleSchedule':
+          return await _toggleSchedule(call.args);
+        case 'deleteSchedule':
+          return await _deleteSchedule(call.args);
+        case 'getLocationGeofences':
+          return _getLocationGeofences();
+        case 'getUpcomingMeetings':
+          return _getUpcomingMeetings();
+        case 'checkPermissions':
+          return await _checkPermissions();
+        case 'explainCurrentState':
+          return _explainCurrentState();
+        default:
+          return {'error': 'Unknown function: ${call.name}'};
+      }
+    } catch (e) {
+      debugPrint('AI tool call error (${call.name}): $e');
+      return {'error': 'Failed to execute ${call.name}: $e'};
+    }
+  }
+
+  // ─── Tool Implementations ──────────────────────────────────────────────
+
+  Future<Map<String, Object?>> _getCurrentSoundProfile() async {
+    final ringerMode = await _soundService.getCurrentRingerMode();
+    final nativeState = await _soundService.getActiveScheduleState();
+    final decision = _ruleEngine.lastDecision;
+
+    return {
+      'currentRingerMode': ringerMode,
+      'isScheduleActive': nativeState.isActive,
+      'activeScheduleTitle': nativeState.activeTitle,
+      'hasDndAccess': nativeState.hasDndAccess,
+      'ruleEngineMode': decision?.appliedMode.label ?? 'Normal',
+      'winningRule': decision?.winningRule?.title,
+      'winningRuleSource': decision?.winningRule?.source.displayName,
+    };
+  }
+
+  Future<Map<String, Object?>> _setSoundMode(Map<String, Object?> args) async {
+    final modeStr = args['mode'] as String? ?? 'normal';
+    final mode = SilenceMode.fromCode(modeStr);
+
+    if (mode == SilenceMode.normal) {
+      await _scheduleRepo.restoreSoundNow();
+    } else {
+      await _scheduleRepo.testSilenceMode(mode);
+    }
+
+    final newMode = await _soundService.getCurrentRingerMode();
+    return {
+      'success': true,
+      'appliedMode': mode.label,
+      'verifiedRingerMode': newMode,
+    };
+  }
+
+  Map<String, Object?> _getActiveRules() {
+    final rules = _ruleEngine.activeRules;
+    final manual = _ruleEngine.manualOverride;
+    final emergency = _ruleEngine.emergencyOverride;
+
+    final List<Map<String, Object?>> ruleList = [];
+
+    if (emergency != null && !emergency.isExpired) {
+      ruleList.add(_ruleToMap(emergency));
+    }
+    if (manual != null && !manual.isExpired) {
+      ruleList.add(_ruleToMap(manual));
+    }
+    for (final rule in rules) {
+      if (!rule.isExpired) {
+        ruleList.add(_ruleToMap(rule));
+      }
+    }
+
+    return {
+      'activeRuleCount': ruleList.length,
+      'rules': ruleList,
+      'currentEffectiveMode': _ruleEngine.currentEffectiveMode.label,
+    };
+  }
+
+  Map<String, Object?> _ruleToMap(ActiveRule rule) => {
+        'id': rule.id,
+        'title': rule.title,
+        'source': rule.source.displayName,
+        'priority': rule.priority,
+        'requestedMode': rule.requestedMode.label,
+        'activatedAt': rule.activatedAt.toIso8601String(),
+        'expiresAt': rule.expiresAt?.toIso8601String(),
+        'details': rule.details,
+      };
+
+  Map<String, Object?> _getAllSchedules() {
+    final schedules = _scheduleRepo.schedules;
+    final List<Map<String, Object?>> list = schedules.map((s) => {
+          'id': s.id,
+          'title': s.title,
+          'startTime': '${s.startHour.toString().padLeft(2, '0')}:${s.startMinute.toString().padLeft(2, '0')}',
+          'endTime': '${s.endHour.toString().padLeft(2, '0')}:${s.endMinute.toString().padLeft(2, '0')}',
+          'repeatDays': s.formattedDays,
+          'repeatDayNumbers': s.repeatDays,
+          'mode': s.mode.label,
+          'isEnabled': s.isEnabled,
+          'isCurrentlyActive': s.isCurrentlyActive(),
+        }).toList();
+
+    return {
+      'totalSchedules': schedules.length,
+      'enabledSchedules': schedules.where((s) => s.isEnabled).length,
+      'currentlyActive': schedules.where((s) => s.isEnabled && s.isCurrentlyActive()).length,
+      'schedules': list,
+    };
+  }
+
+  Future<Map<String, Object?>> _createSchedule(Map<String, Object?> args) async {
+    final title = args['title'] as String? ?? 'New Schedule';
+    final startHour = (args['startHour'] as num?)?.toInt() ?? 9;
+    final startMinute = (args['startMinute'] as num?)?.toInt() ?? 0;
+    final endHour = (args['endHour'] as num?)?.toInt() ?? 17;
+    final endMinute = (args['endMinute'] as num?)?.toInt() ?? 0;
+    final repeatDaysRaw = args['repeatDays'] as List<Object?>? ?? [];
+    final repeatDays = repeatDaysRaw.map((d) => (d as num).toInt()).toList();
+    final modeStr = args['mode'] as String? ?? 'silent';
+    final mode = SilenceMode.fromCode(modeStr);
+
+    // Validate
+    if (startHour < 0 || startHour > 23 || endHour < 0 || endHour > 23) {
+      return {'error': 'Invalid hour values. Must be 0-23.'};
+    }
+    if (startMinute < 0 || startMinute > 59 || endMinute < 0 || endMinute > 59) {
+      return {'error': 'Invalid minute values. Must be 0-59.'};
+    }
+    for (final d in repeatDays) {
+      if (d < 1 || d > 7) {
+        return {'error': 'Invalid day value $d. Must be 1 (Monday) to 7 (Sunday).'};
+      }
+    }
+
+    final id = 'routine_${DateTime.now().millisecondsSinceEpoch}';
+    final schedule = TimeSchedule(
+      id: id,
+      title: title,
+      startHour: startHour,
+      startMinute: startMinute,
+      endHour: endHour,
+      endMinute: endMinute,
+      repeatDays: repeatDays,
+      mode: mode,
+      isEnabled: true,
+      createdAt: DateTime.now(),
+    );
+
+    await _scheduleRepo.addSchedule(schedule);
+
+    return {
+      'success': true,
+      'createdSchedule': {
+        'id': schedule.id,
+        'title': schedule.title,
+        'timeRange': schedule.formattedTimeRange,
+        'days': schedule.formattedDays,
+        'mode': schedule.mode.label,
+        'isEnabled': true,
+      },
+    };
+  }
+
+  Future<Map<String, Object?>> _toggleSchedule(Map<String, Object?> args) async {
+    final scheduleId = args['scheduleId'] as String? ?? '';
+    final enabled = args['enabled'] as bool? ?? true;
+
+    final exists = _scheduleRepo.schedules.any((s) => s.id == scheduleId);
+    if (!exists) {
+      return {'error': 'Schedule with ID "$scheduleId" not found. Use getAllSchedules to see available schedule IDs.'};
+    }
+
+    await _scheduleRepo.toggleSchedule(scheduleId, enabled);
+
+    final updated = _scheduleRepo.schedules.firstWhere((s) => s.id == scheduleId);
+    return {
+      'success': true,
+      'scheduleId': scheduleId,
+      'title': updated.title,
+      'isEnabled': updated.isEnabled,
+    };
+  }
+
+  Future<Map<String, Object?>> _deleteSchedule(Map<String, Object?> args) async {
+    final scheduleId = args['scheduleId'] as String? ?? '';
+
+    final exists = _scheduleRepo.schedules.any((s) => s.id == scheduleId);
+    if (!exists) {
+      return {'error': 'Schedule with ID "$scheduleId" not found. Use getAllSchedules to see available schedule IDs.'};
+    }
+
+    final target = _scheduleRepo.schedules.firstWhere((s) => s.id == scheduleId);
+    final title = target.title;
+    await _scheduleRepo.deleteSchedule(scheduleId);
+
+    return {
+      'success': true,
+      'deletedScheduleId': scheduleId,
+      'deletedTitle': title,
+    };
+  }
+
+  Map<String, Object?> _getLocationGeofences() {
+    final locations = _locationRepo.locations;
+    final List<Map<String, Object?>> list = locations.map((l) => {
+          'id': l.id,
+          'name': l.name,
+          'address': l.address,
+          'latitude': l.latitude,
+          'longitude': l.longitude,
+          'radiusMeters': l.radiusMeters,
+          'silenceMode': l.silenceMode.label,
+          'isEnabled': l.isEnabled,
+          'isCurrentlyInside': l.isInside,
+        }).toList();
+
+    return {
+      'totalGeofences': locations.length,
+      'enabledGeofences': locations.where((l) => l.isEnabled).length,
+      'geofences': list,
+    };
+  }
+
+  Map<String, Object?> _getUpcomingMeetings() {
+    final meetings = _meetingRepo.meetings;
+    final now = DateTime.now();
+    final upcoming = meetings.where((m) => m.endTime.isAfter(now)).toList()
+      ..sort((a, b) => a.startTime.compareTo(b.startTime));
+
+    final List<Map<String, Object?>> list = upcoming.take(10).map((m) => {
+          'id': m.id,
+          'title': m.title,
+          'calendarName': m.calendarName,
+          'location': m.location,
+          'startTime': m.startTime.toIso8601String(),
+          'endTime': m.endTime.toIso8601String(),
+          'formattedDate': m.formattedDate,
+          'formattedTime': m.formattedTime,
+          'silenceMode': m.silenceMode.label,
+          'isEnabled': m.isEnabled,
+          'isCurrentlyActive': m.isCurrentlyActive(),
+        }).toList();
+
+    return {
+      'totalUpcoming': upcoming.length,
+      'meetings': list,
+    };
+  }
+
+  Future<Map<String, Object?>> _checkPermissions() async {
+    final status = await _soundService.getBackgroundReliabilityStatus();
+    final calendarPerm = await _soundService.isCalendarPermissionGranted();
+    final phonePerm = await _soundService.isPhoneStatePermissionGranted();
+
+    return {
+      'hasDndAccess': status.hasDndAccess,
+      'isBatteryOptimizationIgnored': status.isBatteryOptimizationIgnored,
+      'canScheduleExactAlarms': status.canScheduleExactAlarms,
+      'hasNotificationPermission': status.hasNotificationPermission,
+      'hasLocationPermission': status.hasLocationPermission,
+      'isBackgroundServiceRunning': status.isBackgroundServiceRunning,
+      'hasCalendarPermission': calendarPerm,
+      'hasPhoneStatePermission': phonePerm,
+      'isFullyConfigured': status.isFullyConfigured && calendarPerm,
+    };
+  }
+
+  Map<String, Object?> _explainCurrentState() {
+    final decision = _ruleEngine.lastDecision;
+    if (decision == null) {
+      return {
+        'explanation': 'The rule engine has not evaluated any rules yet. The phone is likely in its default Normal mode.',
+        'activeRuleCount': 0,
+      };
+    }
+
+    final winning = decision.winningRule;
+    final stack = decision.activeStack;
+
+    final explanationParts = <String>[];
+    explanationParts.add('Current applied mode: ${decision.appliedMode.label}');
+    explanationParts.add('Rationale: ${decision.rationale}');
+
+    if (winning != null) {
+      explanationParts.add(
+        'Winning rule: "${winning.title}" from ${winning.source.displayName} '
+        '(Priority Level ${winning.priority}, requesting ${winning.requestedMode.label})',
+      );
+    }
+
+    if (stack.length > 1) {
+      explanationParts.add('Other active rules in the stack:');
+      for (int i = 1; i < stack.length; i++) {
+        final r = stack[i];
+        explanationParts.add(
+          '  - "${r.title}" (${r.source.displayName}, Level ${r.priority}, ${r.requestedMode.label})',
+        );
+      }
+      explanationParts.add(
+        'The winning rule takes precedence because it has the highest priority level '
+        '(lower number = higher priority). If two rules share the same priority, '
+        'the more restrictive mode wins (DND/Silent > Vibrate > Normal).',
+      );
+    }
+
+    return {
+      'explanation': explanationParts.join('\n'),
+      'currentMode': decision.appliedMode.label,
+      'winningRuleTitle': winning?.title,
+      'winningRuleSource': winning?.source.displayName,
+      'activeRuleCount': stack.length,
+    };
+  }
+}

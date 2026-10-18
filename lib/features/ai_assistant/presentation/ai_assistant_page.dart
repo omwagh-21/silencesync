@@ -1,0 +1,835 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../../core/theme/app_colors.dart';
+import '../../time_rules/data/schedule_repository.dart';
+import '../../rules/data/rule_engine_service.dart';
+import '../../location/data/location_repository.dart';
+import '../../meetings/data/meeting_repository.dart';
+import '../../../core/services/sound_scheduler_service.dart';
+import '../data/ai_assistant_service.dart';
+
+class AiAssistantPage extends StatefulWidget {
+  final ScheduleRepository scheduleRepo;
+  final LocationRepository locationRepo;
+
+  const AiAssistantPage({
+    super.key,
+    required this.scheduleRepo,
+    required this.locationRepo,
+  });
+
+  @override
+  State<AiAssistantPage> createState() => _AiAssistantPageState();
+}
+
+class _AiAssistantPageState extends State<AiAssistantPage> {
+  final TextEditingController _textController = TextEditingController();
+  final ScrollController _scrollController = ScrollController();
+  final FocusNode _focusNode = FocusNode();
+  late final AiAssistantService _aiService;
+  bool _isInitializing = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _aiService = AiAssistantService();
+    _initializeAi();
+  }
+
+  Future<void> _initializeAi() async {
+    await _aiService.initialize(
+      scheduleRepo: widget.scheduleRepo,
+      ruleEngine: RuleEngineService(),
+      locationRepo: widget.locationRepo,
+      meetingRepo: MeetingRepository(),
+      soundService: SoundSchedulerService(),
+    );
+    if (mounted) {
+      setState(() => _isInitializing = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    _textController.dispose();
+    _scrollController.dispose();
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  void _scrollToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scrollController.hasClients) {
+        _scrollController.animateTo(
+          _scrollController.position.maxScrollExtent + 80,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOutCubic,
+        );
+      }
+    });
+  }
+
+  Future<void> _sendMessage() async {
+    final text = _textController.text.trim();
+    if (text.isEmpty || _aiService.isProcessing) return;
+
+    _textController.clear();
+    _scrollToBottom();
+
+    await _aiService.sendMessage(text);
+    _scrollToBottom();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return ListenableBuilder(
+      listenable: _aiService,
+      builder: (context, _) {
+        return Scaffold(
+          backgroundColor:
+              isDark ? AppColors.darkBackground : AppColors.lightBackground,
+          body: SafeArea(
+            child: Column(
+              children: [
+                // ── Header ──
+                _buildHeader(isDark),
+
+                // ── Chat Messages ──
+                Expanded(
+                  child: _aiService.messages.isEmpty
+                      ? _buildWelcomeView(isDark)
+                      : _buildMessagesList(isDark),
+                ),
+
+                // ── Input Bar ──
+                _buildInputBar(isDark),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  // ─────────────────────────────────────────────────────────────────────
+  // HEADER
+  // ─────────────────────────────────────────────────────────────────────
+
+  Widget _buildHeader(bool isDark) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+      decoration: BoxDecoration(
+        color: isDark ? AppColors.darkCard : Colors.white,
+        border: Border(
+          bottom: BorderSide(
+            color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+            width: 0.5,
+          ),
+        ),
+      ),
+      child: Row(
+        children: [
+          // AI Avatar
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.circular(13),
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.violetAccent.withValues(alpha: 0.3),
+                  blurRadius: 8,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+            ),
+            child: const Icon(Icons.auto_awesome_rounded,
+                color: Colors.white, size: 20),
+          ),
+          const SizedBox(width: 12),
+
+          // Title + status
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'SilentSync AI',
+                  style: TextStyle(
+                    color: isDark
+                        ? AppColors.darkTextPrimary
+                        : AppColors.textPrimary,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.3,
+                  ),
+                ),
+                const SizedBox(height: 1),
+                Row(
+                  children: [
+                    Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: _isInitializing
+                            ? AppColors.warningOrange
+                            : _aiService.isAvailable
+                                ? AppColors.accentGreen
+                                : AppColors.errorRed,
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      _isInitializing
+                          ? 'Connecting...'
+                          : _aiService.isAvailable
+                              ? 'Gemini 2.0 Flash · Free Tier'
+                              : 'Offline',
+                      style: TextStyle(
+                        color: isDark
+                            ? AppColors.darkTextSecondary
+                            : AppColors.textSecondary,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+
+          // Clear conversation
+          if (_aiService.messages.isNotEmpty)
+            IconButton(
+              tooltip: 'Clear conversation',
+              onPressed: () {
+                _aiService.clearConversation();
+              },
+              icon: Icon(
+                Icons.delete_sweep_rounded,
+                color: isDark
+                    ? AppColors.darkTextSecondary
+                    : AppColors.textSecondary,
+                size: 22,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  // ─────────────────────────────────────────────────────────────────────
+  // WELCOME VIEW (Empty State)
+  // ─────────────────────────────────────────────────────────────────────
+
+  Widget _buildWelcomeView(bool isDark) {
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
+      children: [
+        // Hero gradient card
+        Container(
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: [Color(0xFF4338CA), Color(0xFF6D28D9)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(24),
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.violetAccent.withValues(alpha: 0.3),
+                blurRadius: 20,
+                offset: const Offset(0, 8),
+              ),
+            ],
+          ),
+          child: Column(
+            children: [
+              Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: const Icon(Icons.auto_awesome_rounded,
+                    color: Colors.white, size: 28),
+              ),
+              const SizedBox(height: 16),
+              const Text(
+                'SilentSync AI Assistant',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 22,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.3,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Powered by Gemini · Ask me anything about your sound profiles, schedules, and automations.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.85),
+                  fontSize: 13,
+                  height: 1.4,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 24),
+
+        // Quick action chips
+        Text(
+          'Try asking',
+          style: TextStyle(
+            color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 12),
+
+        _QuickActionChip(
+          icon: Icons.volume_off_rounded,
+          label: 'Silence my phone tomorrow 9 AM to 1 PM',
+          color: const Color(0xFF6366F1),
+          onTap: () => _sendQuickMessage(
+              'Silence my phone tomorrow from 9 AM to 1 PM'),
+        ),
+        const SizedBox(height: 8),
+        _QuickActionChip(
+          icon: Icons.rule_rounded,
+          label: 'What rules are currently active?',
+          color: const Color(0xFF0D9488),
+          onTap: () =>
+              _sendQuickMessage('What rules are currently active?'),
+        ),
+        const SizedBox(height: 8),
+        _QuickActionChip(
+          icon: Icons.help_outline_rounded,
+          label: 'Why is my phone still silent?',
+          color: const Color(0xFFE11D48),
+          onTap: () =>
+              _sendQuickMessage('Why is my phone still silent?'),
+        ),
+        const SizedBox(height: 8),
+        _QuickActionChip(
+          icon: Icons.schedule_rounded,
+          label: 'Keep my phone silent every weekday during college hours',
+          color: const Color(0xFF7C3AED),
+          onTap: () => _sendQuickMessage(
+              'Keep my phone silent every weekday during college hours from 9 AM to 4 PM'),
+        ),
+        const SizedBox(height: 8),
+        _QuickActionChip(
+          icon: Icons.security_rounded,
+          label: 'Check my Android permissions',
+          color: const Color(0xFFF59E0B),
+          onTap: () =>
+              _sendQuickMessage('Check my Android permissions status'),
+        ),
+        const SizedBox(height: 8),
+        _QuickActionChip(
+          icon: Icons.place_rounded,
+          label: 'Show my saved location zones',
+          color: const Color(0xFF10B981),
+          onTap: () =>
+              _sendQuickMessage('Show me my saved location geofence zones'),
+        ),
+      ],
+    );
+  }
+
+  void _sendQuickMessage(String text) {
+    _textController.text = text;
+    _sendMessage();
+  }
+
+  // ─────────────────────────────────────────────────────────────────────
+  // MESSAGES LIST
+  // ─────────────────────────────────────────────────────────────────────
+
+  Widget _buildMessagesList(bool isDark) {
+    return ListView.builder(
+      controller: _scrollController,
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+      itemCount: _aiService.messages.length,
+      itemBuilder: (context, index) {
+        final msg = _aiService.messages[index];
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: msg.isLoading
+              ? _buildLoadingBubble(isDark)
+              : _MessageBubble(
+                  message: msg,
+                  isDark: isDark,
+                  onRetry: msg.isError ? () => _aiService.retryLastMessage() : null,
+                  onCopy: () {
+                    Clipboard.setData(ClipboardData(text: msg.text));
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: const Text('Copied to clipboard'),
+                          duration: const Duration(seconds: 1),
+                          behavior: SnackBarBehavior.floating,
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10)),
+                        ),
+                      );
+                    }
+                  },
+                ),
+        );
+      },
+    );
+  }
+
+  Widget _buildLoadingBubble(bool isDark) {
+    return _TypingIndicatorBubble(isDark: isDark);
+  }
+
+  // ─────────────────────────────────────────────────────────────────────
+  // INPUT BAR
+  // ─────────────────────────────────────────────────────────────────────
+
+  Widget _buildInputBar(bool isDark) {
+    final canSend = !_aiService.isProcessing && !_isInitializing;
+
+    return Container(
+      padding: EdgeInsets.fromLTRB(
+          12, 8, 8, 8 + MediaQuery.of(context).viewPadding.bottom),
+      decoration: BoxDecoration(
+        color: isDark ? AppColors.darkCard : Colors.white,
+        border: Border(
+          top: BorderSide(
+            color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+            width: 0.5,
+          ),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: isDark ? const Color(0x30000000) : const Color(0x08000000),
+            blurRadius: 10,
+            offset: const Offset(0, -3),
+          ),
+        ],
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Expanded(
+            child: Container(
+              constraints: const BoxConstraints(maxHeight: 120),
+              decoration: BoxDecoration(
+                color: isDark ? AppColors.darkInputFill : AppColors.lightInputFill,
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(
+                  color: isDark
+                      ? AppColors.darkBorder
+                      : AppColors.lightBorder,
+                  width: 0.5,
+                ),
+              ),
+              child: TextField(
+                controller: _textController,
+                focusNode: _focusNode,
+                maxLines: 4,
+                minLines: 1,
+                textCapitalization: TextCapitalization.sentences,
+                textInputAction: TextInputAction.newline,
+                style: TextStyle(
+                  color: isDark
+                      ? AppColors.darkTextPrimary
+                      : AppColors.textPrimary,
+                  fontSize: 15,
+                ),
+                decoration: InputDecoration(
+                  hintText: _isInitializing
+                      ? 'Connecting to AI...'
+                      : _aiService.isAvailable
+                          ? 'Ask SilentSync AI...'
+                          : 'AI unavailable — tap to retry',
+                  hintStyle: TextStyle(
+                    color: isDark
+                        ? AppColors.darkTextMuted
+                        : AppColors.textMuted,
+                    fontSize: 14.5,
+                  ),
+                  border: InputBorder.none,
+                  contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 16, vertical: 10),
+                ),
+                onSubmitted: canSend ? (_) => _sendMessage() : null,
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          // Send button
+          Container(
+            width: 44,
+            height: 44,
+            margin: const EdgeInsets.only(bottom: 2),
+            child: Material(
+              color: canSend
+                  ? AppColors.violetAccent
+                  : (isDark ? AppColors.darkBorder : AppColors.lightBorder),
+              borderRadius: BorderRadius.circular(22),
+              child: InkWell(
+                onTap: canSend ? _sendMessage : null,
+                borderRadius: BorderRadius.circular(22),
+                child: Icon(
+                  Icons.arrow_upward_rounded,
+                  color: canSend
+                      ? Colors.white
+                      : (isDark
+                          ? AppColors.darkTextMuted
+                          : AppColors.textMuted),
+                  size: 22,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// MESSAGE BUBBLE
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _MessageBubble extends StatelessWidget {
+  final ChatMessage message;
+  final bool isDark;
+  final VoidCallback? onRetry;
+  final VoidCallback? onCopy;
+
+  const _MessageBubble({
+    required this.message,
+    required this.isDark,
+    this.onRetry,
+    this.onCopy,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isUser = message.isUser;
+
+    return Align(
+      alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
+      child: Column(
+        crossAxisAlignment:
+            isUser ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+        children: [
+          Container(
+            constraints: BoxConstraints(
+              maxWidth: MediaQuery.of(context).size.width * 0.78,
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            decoration: BoxDecoration(
+              color: isUser
+                  ? AppColors.violetAccent
+                  : message.isError
+                      ? (isDark
+                          ? const Color(0xFF2D1A1A)
+                          : const Color(0xFFFEF2F2))
+                      : (isDark ? AppColors.darkCard : Colors.white),
+              borderRadius: BorderRadius.only(
+                topLeft: const Radius.circular(20),
+                topRight: const Radius.circular(20),
+                bottomLeft: Radius.circular(isUser ? 20 : 6),
+                bottomRight: Radius.circular(isUser ? 6 : 20),
+              ),
+              border: isUser
+                  ? null
+                  : Border.all(
+                      color: message.isError
+                          ? AppColors.errorRed.withValues(alpha: 0.3)
+                          : (isDark
+                              ? AppColors.darkBorder
+                              : AppColors.lightBorder),
+                    ),
+              boxShadow: [
+                BoxShadow(
+                  color: isUser
+                      ? AppColors.violetAccent.withValues(alpha: 0.25)
+                      : (isDark
+                          ? const Color(0x15000000)
+                          : const Color(0x08000000)),
+                  blurRadius: 8,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+            ),
+            child: SelectableText(
+              message.text,
+              style: TextStyle(
+                color: isUser
+                    ? Colors.white
+                    : message.isError
+                        ? (isDark
+                            ? const Color(0xFFFF8A80)
+                            : AppColors.errorRed)
+                        : (isDark
+                            ? AppColors.darkTextPrimary
+                            : AppColors.textPrimary),
+                fontSize: 14.5,
+                height: 1.45,
+              ),
+            ),
+          ),
+
+          // Action row for AI messages
+          if (!isUser)
+            Padding(
+              padding: const EdgeInsets.only(top: 4, left: 4),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (onRetry != null)
+                    _MiniActionButton(
+                      icon: Icons.refresh_rounded,
+                      label: 'Retry',
+                      color: AppColors.errorRed,
+                      onTap: onRetry!,
+                    ),
+                  if (onCopy != null && !message.isError)
+                    _MiniActionButton(
+                      icon: Icons.copy_rounded,
+                      label: 'Copy',
+                      color: isDark
+                          ? AppColors.darkTextMuted
+                          : AppColors.textMuted,
+                      onTap: onCopy!,
+                    ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// QUICK ACTION CHIP
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _QuickActionChip extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
+
+  const _QuickActionChip({
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return Material(
+      color: isDark ? AppColors.darkCard : Colors.white,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+            ),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: isDark ? 0.2 : 0.1),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(icon, color: color, size: 17),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    color: isDark
+                        ? AppColors.darkTextPrimary
+                        : AppColors.textPrimary,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+              Icon(
+                Icons.arrow_forward_ios_rounded,
+                size: 14,
+                color: isDark
+                    ? AppColors.darkTextMuted
+                    : AppColors.textMuted,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// MINI ACTION BUTTON (Copy / Retry under messages)
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _MiniActionButton extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
+
+  const _MiniActionButton({
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 13, color: color),
+              const SizedBox(width: 4),
+              Text(
+                label,
+                style: TextStyle(
+                  color: color,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TypingIndicatorBubble extends StatefulWidget {
+  final bool isDark;
+
+  const _TypingIndicatorBubble({required this.isDark});
+
+  @override
+  State<_TypingIndicatorBubble> createState() => _TypingIndicatorBubbleState();
+}
+
+class _TypingIndicatorBubbleState extends State<_TypingIndicatorBubble>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _animController;
+
+  @override
+  void initState() {
+    super.initState();
+    _animController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1400),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _animController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Container(
+        constraints: BoxConstraints(
+          maxWidth: MediaQuery.of(context).size.width * 0.78,
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        decoration: BoxDecoration(
+          color: widget.isDark ? AppColors.darkCard : Colors.white,
+          borderRadius: const BorderRadius.only(
+            topLeft: Radius.circular(20),
+            topRight: Radius.circular(20),
+            bottomRight: Radius.circular(20),
+            bottomLeft: Radius.circular(6),
+          ),
+          border: Border.all(
+            color: widget.isDark ? AppColors.darkBorder : AppColors.lightBorder,
+          ),
+        ),
+        child: AnimatedBuilder(
+          animation: _animController,
+          builder: (context, child) {
+            return Row(
+              mainAxisSize: MainAxisSize.min,
+              children: List.generate(3, (i) {
+                final delay = i * 0.2;
+                final t = ((_animController.value + delay) % 1.0);
+                final opacity = 0.3 + 0.7 * (0.5 + 0.5 * _sin(t * 3.14159 * 2));
+                return Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 3),
+                  child: Opacity(
+                    opacity: opacity.clamp(0.2, 1.0),
+                    child: Container(
+                      width: 8,
+                      height: 8,
+                      decoration: const BoxDecoration(
+                        color: AppColors.violetAccent,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ),
+                );
+              }),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  double _sin(double x) {
+    x = x % (3.14159 * 2);
+    if (x > 3.14159) x -= 3.14159 * 2;
+    return x - (x * x * x) / 6 + (x * x * x * x * x) / 120;
+  }
+}

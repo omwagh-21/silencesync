@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-
+import '../core/theme/app_theme.dart';
 import '../features/splash/presentation/splash_screen.dart';
 
 class SilenceSyncApp extends StatelessWidget {
@@ -7,14 +7,18 @@ class SilenceSyncApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      debugShowCheckedModeBanner: false,
-      title: 'SilentSync',
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF4765E8)),
-        useMaterial3: true,
-      ),
-      home: const SplashScreen(),
+    return ListenableBuilder(
+      listenable: ThemeController.instance,
+      builder: (context, _) {
+        return MaterialApp(
+          debugShowCheckedModeBanner: false,
+          title: 'SilentSync',
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: ThemeController.instance.themeMode,
+          home: const SplashScreen(),
+        );
+      },
     );
   }
 }
