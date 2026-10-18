@@ -78,7 +78,8 @@ Strict Guidelines:
 2. When creating schedules, extract title, startHour, startMinute, endHour, endMinute, repeatDays, and mode. If critical information is missing, ask the user for clarification.
 3. When performing an action (like changing sound mode or creating a schedule), report the verified outcome from the tool.
 4. Explain the rule priority hierarchy when diagnosing conflicts: Emergency Call (Level 1) > Manual Override (Level 2) > Meeting (Level 3) > Geofence (Level 4) > Schedule (Level 5).
-5. Be concise, polite, and action-oriented. Keep responses clear and easy to read on mobile screens.
+5. When the user provides a timetable, class schedule, or syllabus, extract all classes and call `importTimetableSchedules` to batch create all routines in one step.
+6. Be concise, polite, and action-oriented. Keep responses clear and easy to read on mobile screens.
 ''';
 
   /// Initialize the AI service with all required app dependencies.
@@ -89,8 +90,6 @@ Strict Guidelines:
     required MeetingRepository meetingRepo,
     required SoundSchedulerService soundService,
   }) async {
-    if (_isInitialized) return;
-
     _toolsProvider = AiToolsProvider(
       scheduleRepo: scheduleRepo,
       ruleEngine: ruleEngine,
@@ -98,6 +97,8 @@ Strict Guidelines:
       meetingRepo: meetingRepo,
       soundService: soundService,
     );
+
+    if (_isInitialized && _isAvailable) return;
 
     try {
       if (Firebase.apps.isEmpty) {
@@ -261,7 +262,7 @@ Strict Guidelines:
           }
           final buffer = StringBuffer('📅 **Configured Routines (${res['totalCount']})**:\n');
           for (final s in schedules) {
-            final map = s as Map<String, dynamic>;
+            final map = Map<String, Object?>.from(s as Map);
             final title = map['title'];
             final start = '${map['startHour'].toString().padLeft(2, '0')}:${map['startMinute'].toString().padLeft(2, '0')}';
             final end = '${map['endHour'].toString().padLeft(2, '0')}:${map['endMinute'].toString().padLeft(2, '0')}';
@@ -272,7 +273,92 @@ Strict Guidelines:
         }
       }
 
-      // 4. Create schedule
+      // 4. Batch Timetable / Syllabus Schedule Import
+      if (lower.contains('timetable') ||
+          (lower.contains('syllabus') || lower.contains('classes') || lower.contains('routine')) &&
+              (lower.contains('schedule') || lower.contains('import') || lower.contains('parse') || lower.contains('upload'))) {
+        final lines = userText.split(RegExp(r'[\n;]+'));
+        final List<Map<String, Object?>> batchList = [];
+        List<int> currentDaysContext = [1, 2, 3, 4, 5];
+
+        for (final line in lines) {
+          final trimmedLine = line.trim();
+          if (trimmedLine.isEmpty) continue;
+          final lineLower = trimmedLine.toLowerCase();
+
+          // Check for day keywords
+          final List<int> detectedDays = [];
+          if (lineLower.contains('mon')) detectedDays.add(1);
+          if (lineLower.contains('tue')) detectedDays.add(2);
+          if (lineLower.contains('wed')) detectedDays.add(3);
+          if (lineLower.contains('thu')) detectedDays.add(4);
+          if (lineLower.contains('fri')) detectedDays.add(5);
+          if (lineLower.contains('sat')) detectedDays.add(6);
+          if (lineLower.contains('sun')) detectedDays.add(7);
+
+          final timeMatches = RegExp(r'(\d{1,2}):?(\d{2})?\s*(am|pm)?', caseSensitive: false).allMatches(trimmedLine).toList();
+
+          // Header line without times (e.g. "Monday:")
+          if (timeMatches.isEmpty && detectedDays.isNotEmpty) {
+            currentDaysContext = List<int>.from(detectedDays);
+            continue;
+          }
+
+          if (timeMatches.length >= 2) {
+            int parseH(RegExpMatch m) {
+              int h = int.parse(m.group(1)!);
+              final isPm = m.group(3)?.toLowerCase() == 'pm';
+              final isAm = m.group(3)?.toLowerCase() == 'am';
+              if (isPm && h < 12) h += 12;
+              if (isAm && h == 12) h = 0;
+              return h;
+            }
+            int parseM(RegExpMatch m) => m.group(2) != null ? int.parse(m.group(2)!) : 0;
+
+            final startH = parseH(timeMatches[0]);
+            final startM = parseM(timeMatches[0]);
+            final endH = parseH(timeMatches[1]);
+            final endM = parseM(timeMatches[1]);
+
+            final List<int> days = detectedDays.isNotEmpty ? detectedDays : List<int>.from(currentDaysContext);
+
+            var cleanTitle = trimmedLine
+                .replaceAll(RegExp(r'\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|wed|thu|fri|sat|sun)\b', caseSensitive: false), '')
+                .replaceAll(RegExp(r'(\d{1,2}):?(\d{2})?\s*(am|pm)?', caseSensitive: false), '')
+                .replaceAll(RegExp(r'[-–—:to]+'), ' ')
+                .replaceAll(RegExp(r'\s+'), ' ')
+                .trim();
+            if (cleanTitle.isEmpty || cleanTitle.length < 2) {
+              cleanTitle = 'Class Lecture';
+            }
+
+            batchList.add({
+              'title': cleanTitle,
+              'startHour': startH,
+              'startMinute': startM,
+              'endHour': endH,
+              'endMinute': endM,
+              'repeatDays': days,
+              'mode': 'SILENT',
+            });
+          }
+        }
+
+        if (batchList.isNotEmpty) {
+          final res = await _toolsProvider.handleFunctionCall(FunctionCall('importTimetableSchedules', {'schedules': batchList}));
+          final schedules = (res['schedules'] as List?) ?? [];
+          final buffer = StringBuffer('📅 **AI Timetable Scheduled Successfully!**\n');
+          buffer.writeln('Imported **${res['importedCount']} quiet routines** into SilentSync:\n');
+          for (final s in schedules) {
+            final map = Map<String, Object?>.from(s as Map);
+            buffer.writeln('• **${map['title']}**: ${map['time']} (${map['days']}) ➔ 🔕 ${map['mode']}');
+          }
+          buffer.writeln('\n✅ Android exact alarms armed. Your phone will mute automatically during these classes!');
+          return buffer.toString();
+        }
+      }
+
+      // 5. Create single schedule
       if (lower.contains('create') || lower.contains('add') || lower.contains('schedule')) {
         final timeMatches = RegExp(r'(\d{1,2}):?(\d{2})?\s*(am|pm)?', caseSensitive: false).allMatches(lower).toList();
         if (timeMatches.length >= 2) {

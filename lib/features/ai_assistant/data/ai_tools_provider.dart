@@ -149,6 +149,34 @@ class AiToolsProvider {
             'Returns a detailed explanation of why the phone is currently in its sound state, including the winning rule, all active rules in the priority stack, and any conflicts.',
             parameters: {},
           ),
+
+          // 12. Batch import timetable schedules
+          FunctionDeclaration(
+            'importTimetableSchedules',
+            'Batch creates multiple silence schedules from a parsed timetable, class syllabus, or lecture schedule in one operation.',
+            parameters: {
+              'schedules': Schema.array(
+                description: 'List of timetable classes or lectures to create.',
+                items: Schema.object(
+                  properties: {
+                    'title': Schema.string(description: 'Title or subject of the class (e.g. Mathematics Lecture).'),
+                    'startHour': Schema.integer(description: 'Start hour in 24h format (0-23).'),
+                    'startMinute': Schema.integer(description: 'Start minute (0-59).'),
+                    'endHour': Schema.integer(description: 'End hour in 24h format (0-23).'),
+                    'endMinute': Schema.integer(description: 'End minute (0-59).'),
+                    'repeatDays': Schema.array(
+                      description: 'Days of week (1=Mon ... 7=Sun).',
+                      items: Schema.integer(),
+                    ),
+                    'mode': Schema.enumString(
+                      enumValues: ['SILENT', 'VIBRATE', 'DND', 'NORMAL'],
+                      description: 'Desired sound mode (defaults to SILENT).',
+                    ),
+                  },
+                ),
+              ),
+            },
+          ),
         ]),
       ];
 
@@ -179,6 +207,8 @@ class AiToolsProvider {
           return await _checkPermissions();
         case 'explainCurrentState':
           return _explainCurrentState();
+        case 'importTimetableSchedules':
+          return await _importTimetableSchedules(call.args);
         default:
           return {'error': 'Unknown function: ${call.name}'};
       }
@@ -484,6 +514,59 @@ class AiToolsProvider {
       'winningRuleTitle': winning?.title,
       'winningRuleSource': winning?.source.displayName,
       'activeRuleCount': stack.length,
+    };
+  }
+
+  Future<Map<String, Object?>> _importTimetableSchedules(Map<String, Object?> args) async {
+    final list = args['schedules'] as List? ?? [];
+    if (list.isEmpty) {
+      return {'error': 'No schedules found in timetable import data.'};
+    }
+
+    int createdCount = 0;
+    final List<Map<String, Object?>> createdList = [];
+
+    for (final item in list) {
+      if (item is! Map) continue;
+      final map = Map<String, Object?>.from(item);
+      final title = map['title'] as String? ?? 'Class Routine';
+      final startH = (map['startHour'] as num?)?.toInt() ?? 9;
+      final startM = (map['startMinute'] as num?)?.toInt() ?? 0;
+      final endH = (map['endHour'] as num?)?.toInt() ?? 10;
+      final endM = (map['endMinute'] as num?)?.toInt() ?? 0;
+      final daysList = (map['repeatDays'] as List?)?.map((d) => (d as num).toInt()).toList() ?? [1, 2, 3, 4, 5];
+      final modeStr = map['mode'] as String? ?? 'SILENT';
+      final mode = SilenceMode.fromCode(modeStr);
+
+      final newSchedule = TimeSchedule(
+        id: 'tt_${DateTime.now().millisecondsSinceEpoch}_$createdCount',
+        title: title,
+        startHour: startH,
+        startMinute: startM,
+        endHour: endH,
+        endMinute: endM,
+        repeatDays: daysList,
+        mode: mode,
+        isEnabled: true,
+        createdAt: DateTime.now(),
+      );
+
+      await _scheduleRepo.addSchedule(newSchedule);
+      createdCount++;
+      createdList.add({
+        'id': newSchedule.id,
+        'title': newSchedule.title,
+        'time': newSchedule.formattedTimeRange,
+        'days': newSchedule.formattedDays,
+        'mode': newSchedule.mode.label,
+      });
+    }
+
+    return {
+      'success': true,
+      'importedCount': createdCount,
+      'schedules': createdList,
+      'message': 'Successfully created $createdCount routines from timetable.',
     };
   }
 }

@@ -304,6 +304,13 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
         const SizedBox(height: 12),
 
         _QuickActionChip(
+          icon: Icons.calendar_month_rounded,
+          label: '📅 Upload / Import College Timetable',
+          color: const Color(0xFF8B5CF6),
+          onTap: () => _showUploadTimetableModal(context, isDark),
+        ),
+        const SizedBox(height: 8),
+        _QuickActionChip(
           icon: Icons.volume_off_rounded,
           label: 'Silence my phone tomorrow 9 AM to 1 PM',
           color: const Color(0xFF6366F1),
@@ -357,6 +364,196 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
   void _sendQuickMessage(String text) {
     _textController.text = text;
     _sendMessage();
+  }
+
+  void _showUploadTimetableModal(BuildContext context, bool isDark) {
+    final timetableCtrl = TextEditingController(
+      text: 'Monday: Data Structures 09:00 - 10:30, Discrete Math 13:00 - 14:30\n'
+          'Tuesday: Operating Systems 11:00 - 12:30\n'
+          'Wednesday: AI & Robotics Lab 14:00 - 17:00\n'
+          'Thursday: Operating Systems 11:00 - 12:30\n'
+          'Friday: Data Structures 09:00 - 10:30',
+    );
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (modalCtx, setModalState) {
+            return Container(
+              padding: EdgeInsets.only(
+                left: 20,
+                right: 20,
+                top: 20,
+                bottom: MediaQuery.of(modalCtx).viewInsets.bottom + 20,
+              ),
+              decoration: BoxDecoration(
+                color: isDark ? AppColors.darkCard : Colors.white,
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 40,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: isDark ? Colors.white24 : Colors.black12,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        Container(
+                          width: 42,
+                          height: 42,
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            ),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Icon(Icons.calendar_month_rounded, color: Colors.white, size: 22),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'AI Timetable Scheduler',
+                                style: TextStyle(
+                                  color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              Text(
+                                'Paste your classes or choose a preset to auto-mute phone',
+                                style: TextStyle(
+                                  color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+
+                    // Preset Chips
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        ActionChip(
+                          avatar: const Icon(Icons.school_rounded, size: 16),
+                          label: const Text('🎓 University CS', style: TextStyle(fontSize: 12)),
+                          onPressed: () {
+                            setModalState(() {
+                              timetableCtrl.text =
+                                  'Monday: Data Structures 09:00 - 10:30, Discrete Math 13:00 - 14:30\n'
+                                  'Tuesday: Operating Systems 11:00 - 12:30\n'
+                                  'Wednesday: AI & Robotics Lab 14:00 - 17:00\n'
+                                  'Thursday: Operating Systems 11:00 - 12:30\n'
+                                  'Friday: Data Structures 09:00 - 10:30';
+                            });
+                          },
+                        ),
+                        ActionChip(
+                          avatar: const Icon(Icons.local_hospital_rounded, size: 16),
+                          label: const Text('🏥 Medical School', style: TextStyle(fontSize: 12)),
+                          onPressed: () {
+                            setModalState(() {
+                              timetableCtrl.text =
+                                  'Monday: Clinical Ward Rounds 08:00 - 11:30\n'
+                                  'Wednesday: Pathology Seminar 13:00 - 15:00\n'
+                                  'Saturday: Anatomy Dissection 09:00 - 13:00';
+                            });
+                          },
+                        ),
+                        ActionChip(
+                          avatar: const Icon(Icons.engineering_rounded, size: 16),
+                          label: const Text('📐 Engineering 9-4', style: TextStyle(fontSize: 12)),
+                          onPressed: () {
+                            setModalState(() {
+                              timetableCtrl.text =
+                                  'Monday to Friday: Engineering Classes 09:00 - 16:00';
+                            });
+                          },
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+
+                    // Multiline Text Field
+                    TextField(
+                      controller: timetableCtrl,
+                      maxLines: 6,
+                      minLines: 3,
+                      style: TextStyle(
+                        color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                        fontSize: 13.5,
+                      ),
+                      decoration: InputDecoration(
+                        filled: true,
+                        fillColor: isDark ? AppColors.darkInputFill : const Color(0xFFF8FAFC),
+                        hintText: 'Paste timetable or syllabus here...',
+                        hintStyle: TextStyle(
+                          color: isDark ? AppColors.darkTextMuted : AppColors.textMuted,
+                          fontSize: 13,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: BorderSide(
+                            color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+
+                    // Action Button
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.violetAccent,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      ),
+                      onPressed: () {
+                        final text = timetableCtrl.text.trim();
+                        if (text.isNotEmpty) {
+                          Navigator.of(modalCtx).pop();
+                          _sendQuickMessage(
+                            'Please schedule this college timetable into silence routines:\n\n$text',
+                          );
+                        }
+                      },
+                      icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+                      label: const Text(
+                        'Auto-Schedule with AI',
+                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
   }
 
   // ─────────────────────────────────────────────────────────────────────
@@ -431,6 +628,25 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
+          // Timetable Upload Button
+          Container(
+            width: 40,
+            height: 40,
+            margin: const EdgeInsets.only(bottom: 2, right: 6),
+            child: Material(
+              color: isDark ? AppColors.darkInputFill : const Color(0xFFF1F5F9),
+              shape: const CircleBorder(),
+              child: IconButton(
+                tooltip: 'Upload / Parse Timetable',
+                icon: const Icon(
+                  Icons.calendar_month_rounded,
+                  color: AppColors.violetAccent,
+                  size: 20,
+                ),
+                onPressed: () => _showUploadTimetableModal(context, isDark),
+              ),
+            ),
+          ),
           Expanded(
             child: Container(
               constraints: const BoxConstraints(maxHeight: 120),

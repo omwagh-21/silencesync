@@ -47,6 +47,8 @@ void main() {
       meetingRepo: meetingRepo,
       soundService: soundService,
     );
+
+    AiAssistantService().clearConversation();
   });
 
   group('AiToolsProvider Unit Tests', () {
@@ -228,6 +230,45 @@ void main() {
       expect(text.contains('Meeting with Dean'), isTrue);
       expect(text.contains('Class Routine'), isTrue);
     });
+
+    test('importTimetableSchedules persists all schedule items and activates them', () async {
+      final initialCount = scheduleRepo.schedules.length;
+
+      final result = await toolsProvider.handleFunctionCall(
+        const FunctionCall('importTimetableSchedules', {
+          'schedules': [
+            {
+              'title': 'Operating Systems Lecture',
+              'startHour': 10,
+              'startMinute': 0,
+              'endHour': 11,
+              'endMinute': 30,
+              'repeatDays': [1, 3, 5],
+              'mode': 'SILENT',
+            },
+            {
+              'title': 'AI Lab Session',
+              'startHour': 14,
+              'startMinute': 0,
+              'endHour': 16,
+              'endMinute': 0,
+              'repeatDays': [2, 4],
+              'mode': 'VIBRATE',
+            },
+          ],
+        }),
+      );
+
+      expect(result['success'], isTrue);
+      expect(result['importedCount'], 2);
+      expect(scheduleRepo.schedules.length, initialCount + 2);
+
+      final addedOs = scheduleRepo.schedules.firstWhere((s) => s.title == 'Operating Systems Lecture');
+      expect(addedOs.startHour, 10);
+      expect(addedOs.endHour, 11);
+      expect(addedOs.repeatDays, [1, 3, 5]);
+      expect(addedOs.mode, SilenceMode.silent);
+    });
   });
 
   group('AiAssistantService Unit Tests', () {
@@ -253,11 +294,49 @@ void main() {
       // Verify offline or unconfigured handling does not crash
       expect(service.isInitialized, isTrue);
     });
+
+    test('processes timetable text import seamlessly via local fallback', () async {
+      final service = AiAssistantService();
+      await service.initialize(
+        scheduleRepo: scheduleRepo,
+        ruleEngine: ruleEngine,
+        locationRepo: locationRepo,
+        meetingRepo: meetingRepo,
+        soundService: soundService,
+      );
+
+      final initialCount = scheduleRepo.schedules.length;
+      final timetableText = '''
+Here is my college timetable:
+Monday:
+- Compiler Design: 09:00 - 10:30
+- Database Systems: 11:00 - 12:30
+Wednesday:
+- Computer Networks: 14:00 - 15:30
+''';
+
+      await service.sendMessage(timetableText);
+
+      // Verify that AI replied with confirmation
+      expect(service.messages.length, greaterThanOrEqualTo(2));
+      final lastMsg = service.messages.last;
+      expect(lastMsg.text.contains('Schedule') || lastMsg.text.contains('Routine') || lastMsg.text.contains('Compiler Design') || lastMsg.text.contains('timetable'), isTrue);
+
+      // Verify schedules were registered in repository
+      expect(scheduleRepo.schedules.length, greaterThan(initialCount));
+    });
   });
 
   group('AiAssistantPage Widget Tests', () {
     testWidgets('renders AI Assistant Page with header, quick chips, and input bar',
         (tester) async {
+      tester.view.physicalSize = const Size(800, 1200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -277,12 +356,14 @@ void main() {
 
       // Verify Welcome view suggestion chips
       expect(find.text('SilentSync AI Assistant'), findsOneWidget);
+      expect(find.text('📅 Upload / Import College Timetable'), findsOneWidget);
       expect(find.text('Silence my phone tomorrow 9 AM to 1 PM'), findsOneWidget);
       expect(find.text('What rules are currently active?'), findsOneWidget);
       expect(find.text('Why is my phone still silent?'), findsOneWidget);
 
-      // Verify Text Field
+      // Verify Text Field & Timetable upload action icon
       expect(find.byType(TextField), findsOneWidget);
+      expect(find.byIcon(Icons.calendar_month_rounded), findsWidgets);
     });
   });
 }
