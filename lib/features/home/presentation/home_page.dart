@@ -13,6 +13,8 @@ import '../../time_rules/presentation/schedule_edit_sheet.dart';
 import '../../time_rules/presentation/schedules_page.dart';
 import '../../time_rules/presentation/widgets/background_setup_banner.dart';
 import '../../ai_assistant/presentation/ai_assistant_page.dart';
+import '../../calls/presentation/emergency_calls_page.dart';
+import '../../calls/data/emergency_calls_repository.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -28,6 +30,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   late final AuthRepository _authRepository;
   late final ActivityService _activityService;
   late final LocationRepository _locationRepository;
+  late final EmergencyCallsRepository _callsRepository;
 
   @override
   void initState() {
@@ -37,6 +40,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _authRepository = AuthRepository()..initialize();
     _activityService = ActivityService()..initialize();
     _locationRepository = LocationRepository()..initialize();
+    _callsRepository = EmergencyCallsRepository()..initialize();
   }
 
   @override
@@ -72,6 +76,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         _authRepository,
         _activityService,
         _locationRepository,
+        _callsRepository,
         ThemeController.instance,
       ]),
       builder: (context, _) {
@@ -85,6 +90,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 authRepository: _authRepository,
                 activityService: _activityService,
                 locationRepository: _locationRepository,
+                callsRepository: _callsRepository,
                 onNavigateToSchedules: ([int tab = 0]) => _navigateToTab(1, tab),
                 onNavigateToTab: _navigateToTab,
               ),
@@ -93,6 +99,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 repository: _repository,
                 initialTabIndex: _schedulesInitialTab,
               ),
+              const EmergencyCallsPage(showAppBar: true),
               AiAssistantPage(
                 scheduleRepo: _repository,
                 locationRepo: _locationRepository,
@@ -103,6 +110,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               _ProfileAndSettingsTab(
                 repository: _repository,
                 authRepository: _authRepository,
+                onNavigateToCalls: () => _navigateToTab(2),
               ),
             ],
           ),
@@ -122,6 +130,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 icon: Icon(Icons.schedule_outlined),
                 selectedIcon: Icon(Icons.schedule_rounded, color: AppColors.primary),
                 label: 'Schedules',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.phone_in_talk_outlined),
+                selectedIcon: Icon(Icons.phone_in_talk_rounded, color: Color(0xFFE11D48)),
+                label: 'Calls',
               ),
               NavigationDestination(
                 icon: Icon(Icons.auto_awesome_outlined),
@@ -155,6 +168,7 @@ class _HomeDashboardTab extends StatelessWidget {
   final AuthRepository authRepository;
   final ActivityService activityService;
   final LocationRepository locationRepository;
+  final EmergencyCallsRepository callsRepository;
   final void Function([int tab]) onNavigateToSchedules;
   final void Function(int tabIndex, [int subTab]) onNavigateToTab;
 
@@ -163,6 +177,7 @@ class _HomeDashboardTab extends StatelessWidget {
     required this.authRepository,
     required this.activityService,
     required this.locationRepository,
+    required this.callsRepository,
     required this.onNavigateToSchedules,
     required this.onNavigateToTab,
   });
@@ -267,7 +282,7 @@ class _HomeDashboardTab extends StatelessWidget {
                 children: [
                   IconButton(
                     tooltip: 'Activity History',
-                    onPressed: () => onNavigateToTab(3),
+                    onPressed: () => onNavigateToTab(4),
                     icon: Icon(
                       Icons.notifications_none_rounded,
                       color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
@@ -293,7 +308,7 @@ class _HomeDashboardTab extends StatelessWidget {
               ),
               // Profile Shortcut Avatar
               GestureDetector(
-                onTap: () => onNavigateToTab(4),
+                onTap: () => onNavigateToTab(5),
                 child: Container(
                   width: 36,
                   height: 36,
@@ -380,9 +395,101 @@ class _HomeDashboardTab extends StatelessWidget {
 
           // AI Assistant Quick Access Card
           _AiAssistantQuickCard(
-            onTap: () => onNavigateToTab(2),
+            onTap: () => onNavigateToTab(3),
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 14),
+
+          // Priority Level 1: Emergency & VIP Calls Feature Card
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: isDark
+                    ? [const Color(0xFF2A1215), const Color(0xFF38151B)]
+                    : [const Color(0xFFFFF1F2), const Color(0xFFFFE4E6)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: isDark ? const Color(0xFF4C1D24) : const Color(0xFFFECDD3),
+              ),
+            ),
+            child: InkWell(
+              onTap: () => onNavigateToTab(2),
+              borderRadius: BorderRadius.circular(20),
+              child: Row(
+                children: [
+                  Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFE11D48),
+                      borderRadius: BorderRadius.circular(14),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFFE11D48).withValues(alpha: 0.35),
+                          blurRadius: 10,
+                          offset: const Offset(0, 3),
+                        ),
+                      ],
+                    ),
+                    child: const Icon(Icons.phone_in_talk_rounded, color: Colors.white, size: 24),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFE11D48).withValues(alpha: 0.15),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: const Text(
+                                'PRIORITY 1',
+                                style: TextStyle(
+                                  color: Color(0xFFE11D48),
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.5,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              'Emergency Call Ringing',
+                              style: TextStyle(
+                                color: isDark ? AppColors.darkTextPrimary : const Color(0xFF9F1239),
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          '${callsRepository.vipContacts.where((v) => v.isEnabled).length} VIP contacts · Repeat caller override active',
+                          style: TextStyle(
+                            color: isDark ? AppColors.darkTextSecondary : const Color(0xFFBE123C),
+                            fontSize: 11.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    color: isDark ? AppColors.darkTextSecondary : const Color(0xFFE11D48),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
 
           // Summary Cards: Schedules, Saved Locations, Upcoming Meetings
           Row(
@@ -391,7 +498,7 @@ class _HomeDashboardTab extends StatelessWidget {
                 child: _SummaryCard(
                   title: 'Schedules',
                   count: '${schedules.where((s) => s.isEnabled).length} Active',
-                  subtitle: '${schedules.length} total routines',
+                  subtitle: '${schedules.length} routines',
                   icon: Icons.alarm_rounded,
                   accentColor: AppColors.primary,
                   onTap: () => onNavigateToSchedules(0),
@@ -1642,10 +1749,12 @@ class _ActivityTimelineCard extends StatelessWidget {
 class _ProfileAndSettingsTab extends StatelessWidget {
   final ScheduleRepository repository;
   final AuthRepository authRepository;
+  final VoidCallback? onNavigateToCalls;
 
   const _ProfileAndSettingsTab({
     required this.repository,
     required this.authRepository,
+    this.onNavigateToCalls,
   });
 
   Future<void> _handleSignOut(BuildContext context) async {
@@ -2042,6 +2151,83 @@ class _ProfileAndSettingsTab extends StatelessWidget {
                       ),
                     ),
                   ],
+                ),
+              ],
+            ),
+          ),
+          // Emergency Calls & VIP Whitelist Quick Link
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: isDark ? AppColors.darkCard : Colors.white,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFE11D48).withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(Icons.phone_in_talk_rounded, color: Color(0xFFE11D48), size: 22),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'EMERGENCY CALLS & VIP WHITELIST',
+                            style: TextStyle(
+                              color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.8,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Priority Level 1 Bypass Rules',
+                            style: TextStyle(
+                              color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  'Manage trusted contacts who can ring your phone during silence routines, plus repeat caller safeguard thresholds.',
+                  style: TextStyle(
+                    color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                    fontSize: 12.5,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFFE11D48),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                    ),
+                    onPressed: onNavigateToCalls,
+                    icon: const Icon(Icons.shield_rounded, size: 18),
+                    label: const Text('Manage Emergency Call Rules', style: TextStyle(fontWeight: FontWeight.w700)),
+                  ),
                 ),
               ],
             ),

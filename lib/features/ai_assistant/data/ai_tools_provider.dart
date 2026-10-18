@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:firebase_ai/firebase_ai.dart';
 
 import 'package:silencesync/features/time_rules/domain/models/time_schedule.dart';
@@ -7,6 +7,7 @@ import 'package:silencesync/features/rules/data/rule_engine_service.dart';
 import 'package:silencesync/features/rules/domain/models/active_rule.dart';
 import 'package:silencesync/features/location/data/location_repository.dart';
 import 'package:silencesync/features/meetings/data/meeting_repository.dart';
+import 'package:silencesync/features/calls/data/emergency_calls_repository.dart';
 import 'package:silencesync/core/services/sound_scheduler_service.dart';
 
 /// Defines all the function-calling tools that the Gemini model can invoke,
@@ -17,6 +18,7 @@ class AiToolsProvider {
   final LocationRepository _locationRepo;
   final MeetingRepository _meetingRepo;
   final SoundSchedulerService _soundService;
+  final EmergencyCallsRepository _callsRepo;
 
   AiToolsProvider({
     required ScheduleRepository scheduleRepo,
@@ -24,11 +26,13 @@ class AiToolsProvider {
     required LocationRepository locationRepo,
     required MeetingRepository meetingRepo,
     required SoundSchedulerService soundService,
+    EmergencyCallsRepository? callsRepo,
   })  : _scheduleRepo = scheduleRepo,
         _ruleEngine = ruleEngine,
         _locationRepo = locationRepo,
         _meetingRepo = meetingRepo,
-        _soundService = soundService;
+        _soundService = soundService,
+        _callsRepo = callsRepo ?? EmergencyCallsRepository();
 
   /// Returns the list of Tool declarations the Gemini model is given.
   List<Tool> get tools => [
@@ -177,6 +181,62 @@ class AiToolsProvider {
               ),
             },
           ),
+
+          // 13. Get Emergency Call and VIP Whitelist Settings
+          FunctionDeclaration(
+            'getEmergencyCallSettings',
+            'Returns the current Priority Level 1 emergency call configuration, including repeat caller safeguard settings, interval window, threshold count, and all whitelisted VIP contacts.',
+            parameters: {},
+          ),
+
+          // 14. Add VIP Emergency Contact Whitelist
+          FunctionDeclaration(
+            'addVipContact',
+            'Adds a trusted emergency VIP contact who can bypass all quiet routines and silence modes.',
+            parameters: {
+              'name': Schema.string(
+                description: 'Full name or alias of the VIP contact (e.g., Mom, Dr. Smith).',
+              ),
+              'phoneNumber': Schema.string(
+                description: 'Phone number of the VIP contact.',
+              ),
+              'relationshipTag': Schema.string(
+                description: 'Relationship category tag, e.g. Family, Spouse, Doctor, Work, School.',
+              ),
+              'behavior': Schema.enumString(
+                enumValues: ['normalMaxVolume', 'normalStandard', 'vibrateOnly'],
+                description: 'Sound behavior when this VIP calls: normalMaxVolume, normalStandard, or vibrateOnly.',
+              ),
+            },
+          ),
+
+          // 15. Toggle or Configure Repeat Call Detection
+          FunctionDeclaration(
+            'toggleRepeatCallDetection',
+            'Enables or disables repeat call emergency override detection, and optionally configures the minute window and required call threshold count.',
+            parameters: {
+              'enabled': Schema.boolean(
+                description: 'Whether repeat caller safeguard is enabled.',
+              ),
+              'windowMinutes': Schema.integer(
+                description: 'Time window in minutes (e.g. 5) within which repeated calls trigger override.',
+              ),
+              'requiredCount': Schema.integer(
+                description: 'Number of repeated calls (e.g. 2 or 3) required to trigger emergency ringer.',
+              ),
+            },
+          ),
+
+          // 16. Simulate Incoming Call for Testing
+          FunctionDeclaration(
+            'simulateEmergencyCall',
+            'Simulates an incoming call from a phone number to test whether it triggers VIP bypass or repeat caller emergency override.',
+            parameters: {
+              'incomingNumber': Schema.string(
+                description: 'Phone number to simulate incoming call from.',
+              ),
+            },
+          ),
         ]),
       ];
 
@@ -209,6 +269,14 @@ class AiToolsProvider {
           return _explainCurrentState();
         case 'importTimetableSchedules':
           return await _importTimetableSchedules(call.args);
+        case 'getEmergencyCallSettings':
+          return _getEmergencyCallSettings();
+        case 'addVipContact':
+          return await _addVipContact(call.args);
+        case 'toggleRepeatCallDetection':
+          return await _toggleRepeatCallDetection(call.args);
+        case 'simulateEmergencyCall':
+          return await _simulateEmergencyCall(call.args);
         default:
           return {'error': 'Unknown function: ${call.name}'};
       }
@@ -567,6 +635,92 @@ class AiToolsProvider {
       'importedCount': createdCount,
       'schedules': createdList,
       'message': 'Successfully created $createdCount routines from timetable.',
+    };
+  }
+
+  Map<String, Object?> _getEmergencyCallSettings() {
+    final vips = _callsRepo.vipContacts;
+    return {
+      'priority': 'Level 1 (Highest priority override)',
+      'repeatCallsEnabled': _callsRepo.repeatCallsEnabled,
+      'repeatWindowMinutes': _callsRepo.repeatWindowMinutes,
+      'requiredCallCount': _callsRepo.requiredCallCount,
+      'maxVolumeOnEmergency': _callsRepo.maxVolumeOnEmergency,
+      'vipBypassEnabled': _callsRepo.vipBypassEnabled,
+      'vipContactsCount': vips.length,
+      'vipContacts': vips.map((v) => {
+        'id': v.id,
+        'name': v.name,
+        'phoneNumber': v.phoneNumber,
+        'relationshipTag': v.relationshipTag,
+        'behavior': v.behavior.label,
+        'isEnabled': v.isEnabled,
+      }).toList(),
+    };
+  }
+
+  Future<Map<String, Object?>> _addVipContact(Map<String, Object?> args) async {
+    final name = args['name'] as String? ?? 'VIP Contact';
+    final phone = args['phoneNumber'] as String? ?? '';
+    final tag = args['relationshipTag'] as String? ?? 'Family';
+    final behaviorStr = args['behavior'] as String? ?? 'normalMaxVolume';
+
+    final behavior = EmergencySoundBehavior.values.firstWhere(
+      (b) => b.name.toLowerCase() == behaviorStr.toLowerCase() || b.name == behaviorStr,
+      orElse: () => EmergencySoundBehavior.normalMaxVolume,
+    );
+
+    final contact = VipContact(
+      id: 'vip_${DateTime.now().millisecondsSinceEpoch}',
+      name: name,
+      phoneNumber: phone,
+      relationshipTag: tag,
+      avatarColor: const Color(0xFFE11D48),
+      isEnabled: true,
+      behavior: behavior,
+    );
+
+    await _callsRepo.addVipContact(contact);
+    return {
+      'success': true,
+      'message': 'Added "$name" ($phone) to VIP Emergency whitelist.',
+      'contact': contact.toJson(),
+    };
+  }
+
+  Future<Map<String, Object?>> _toggleRepeatCallDetection(Map<String, Object?> args) async {
+    final enabled = args['enabled'] as bool? ?? true;
+    final window = (args['windowMinutes'] as num?)?.toInt();
+    final count = (args['requiredCount'] as num?)?.toInt();
+
+    await _callsRepo.updateSettings(
+      repeatCallsEnabled: enabled,
+      repeatWindowMinutes: window,
+      requiredCallCount: count,
+    );
+
+    return {
+      'success': true,
+      'repeatCallsEnabled': _callsRepo.repeatCallsEnabled,
+      'repeatWindowMinutes': _callsRepo.repeatWindowMinutes,
+      'requiredCallCount': _callsRepo.requiredCallCount,
+      'message': enabled
+          ? 'Repeat caller override enabled (${_callsRepo.requiredCallCount} calls in ${_callsRepo.repeatWindowMinutes} min).'
+          : 'Repeat caller override disabled.',
+    };
+  }
+
+  Future<Map<String, Object?>> _simulateEmergencyCall(Map<String, Object?> args) async {
+    final number = args['incomingNumber'] as String? ?? '+1 (555) 234-5678';
+    final result = await _callsRepo.processIncomingCall(number);
+    final isBypass = result == 'VIP_BYPASS' || result == 'REPEAT_CALLER_OVERRIDE';
+    return {
+      'incomingNumber': number,
+      'actionTaken': result,
+      'isEmergencyBypass': isBypass,
+      'message': isBypass
+          ? 'Emergency Call Recognized ($result)! Ringer sounded even though phone was silent.'
+          : 'Incoming call registered. Did not meet VIP or repeat caller threshold.',
     };
   }
 }

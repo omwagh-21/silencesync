@@ -4,7 +4,8 @@ import '../../rules/data/rule_engine_service.dart';
 import '../data/emergency_calls_repository.dart';
 
 class EmergencyCallsPage extends StatefulWidget {
-  const EmergencyCallsPage({super.key});
+  final bool showAppBar;
+  const EmergencyCallsPage({super.key, this.showAppBar = false});
 
   @override
   State<EmergencyCallsPage> createState() => _EmergencyCallsPageState();
@@ -355,6 +356,68 @@ class _EmergencyCallsPageState extends State<EmergencyCallsPage> {
         return ListView(
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 100),
           children: [
+            if (widget.showAppBar) ...[
+              Row(
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFFE11D48), Color(0xFFF43F5E)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      borderRadius: BorderRadius.circular(14),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFFE11D48).withValues(alpha: 0.3),
+                          blurRadius: 10,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: const Icon(Icons.phone_in_talk_rounded, color: Colors.white, size: 22),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Calls & Emergency Ringing',
+                          style: TextStyle(
+                            color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.3,
+                          ),
+                        ),
+                        Text(
+                          'Priority Level 1: VIP whitelist & repeat call override',
+                          style: TextStyle(
+                            color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Simulate Test Call',
+                    icon: const Icon(Icons.call_made_rounded, color: Color(0xFFE11D48)),
+                    onPressed: _showSimulateCallDialog,
+                  ),
+                  IconButton(
+                    tooltip: 'Add VIP Contact',
+                    icon: const Icon(Icons.person_add_rounded, color: Color(0xFFE11D48)),
+                    onPressed: () => _showAddVipSheet(),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 18),
+            ],
             // Priority Level 1 Banner
             Container(
               padding: const EdgeInsets.all(16),

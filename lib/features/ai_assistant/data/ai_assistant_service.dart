@@ -2,13 +2,54 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_ai/firebase_ai.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:silencesync/features/time_rules/data/schedule_repository.dart';
 import 'package:silencesync/features/rules/data/rule_engine_service.dart';
 import 'package:silencesync/features/location/data/location_repository.dart';
 import 'package:silencesync/features/meetings/data/meeting_repository.dart';
+import 'package:silencesync/features/calls/data/emergency_calls_repository.dart';
 import 'package:silencesync/core/services/sound_scheduler_service.dart';
 import 'ai_tools_provider.dart';
+
+/// Supported eligible free-tier Google AI models via Firebase AI Logic.
+class AiModelOption {
+  final String id;
+  final String displayName;
+  final String badge;
+  final String description;
+  final bool isDefault;
+
+  const AiModelOption({
+    required this.id,
+    required this.displayName,
+    required this.badge,
+    required this.description,
+    this.isDefault = false,
+  });
+}
+
+const List<AiModelOption> kAvailableFreeAiModels = [
+  AiModelOption(
+    id: 'gemini-2.0-flash',
+    displayName: 'Gemini 2.0 Flash',
+    badge: 'Best Free Model · Fastest',
+    description: 'Ultra-fast multimodal reasoning, precise tool calling, timetable parsing, 1,500 requests/day free quota.',
+    isDefault: true,
+  ),
+  AiModelOption(
+    id: 'gemini-1.5-flash',
+    displayName: 'Gemini 1.5 Flash',
+    badge: 'Lightweight & Stable',
+    description: 'High throughput, zero latency spikes, reliable tool calling on free tier.',
+  ),
+  AiModelOption(
+    id: 'gemini-1.5-pro',
+    displayName: 'Gemini 1.5 Pro',
+    badge: 'Deep Reasoning',
+    description: 'Advanced multi-turn reasoning and complex automation conflict analysis.',
+  ),
+];
 
 /// Represents a single message in the AI chat conversation.
 class ChatMessage {
@@ -40,6 +81,7 @@ class ChatMessage {
 /// The AI assistant service manages the Gemini chat session via Firebase AI Logic,
 /// handles tool/function calling dispatch to real application services, and provides reactive conversation state.
 class AiAssistantService extends ChangeNotifier {
+  static const String _prefsModelKey = 'silencesync_selected_ai_model';
   static AiAssistantService? _instance;
   factory AiAssistantService() => _instance ??= AiAssistantService._internal();
   AiAssistantService._internal();
@@ -50,6 +92,7 @@ class AiAssistantService extends ChangeNotifier {
   bool _isInitialized = false;
   bool _isAvailable = false;
   String? _errorMessage;
+  String _selectedModelId = 'gemini-2.0-flash';
 
   final List<ChatMessage> _messages = [];
 
@@ -57,6 +100,11 @@ class AiAssistantService extends ChangeNotifier {
   bool get isInitialized => _isInitialized;
   bool get isAvailable => _isAvailable;
   String? get errorMessage => _errorMessage;
+  String get selectedModelId => _selectedModelId;
+  AiModelOption get currentModelOption => kAvailableFreeAiModels.firstWhere(
+        (m) => m.id == _selectedModelId,
+        orElse: () => kAvailableFreeAiModels.first,
+      );
   bool get isProcessing => _messages.isNotEmpty && _messages.last.isLoading;
 
   /// System prompt that gives the Gemini model its identity and context.
@@ -70,6 +118,7 @@ Your role:
 - Read, create, toggle, and delete time-based silence schedules.
 - Inspect saved location geofences and upcoming calendar meetings.
 - Check Android permissions (DND, exact alarms, battery optimization, location, background service, calendar).
+- Inspect and manage Priority Level 1 Emergency Call rules, repeat caller safeguard, and whitelisted VIP contacts.
 - Explain why the phone is in its current state using real rule-engine decisions.
 - Diagnose automation conflicts or issues using live app data.
 
@@ -79,8 +128,20 @@ Strict Guidelines:
 3. When performing an action (like changing sound mode or creating a schedule), report the verified outcome from the tool.
 4. Explain the rule priority hierarchy when diagnosing conflicts: Emergency Call (Level 1) > Manual Override (Level 2) > Meeting (Level 3) > Geofence (Level 4) > Schedule (Level 5).
 5. When the user provides a timetable, class schedule, or syllabus, extract all classes and call `importTimetableSchedules` to batch create all routines in one step.
-6. Be concise, polite, and action-oriented. Keep responses clear and easy to read on mobile screens.
+6. When the user asks about emergency calls, VIPs, or repeat caller protection, use `getEmergencyCallSettings`, `addVipContact`, or `toggleRepeatCallDetection`.
+7. Be concise, polite, and action-oriented. Keep responses clear and easy to read on mobile screens.
 ''';
+
+  /// Switch the active free model (e.g. gemini-2.0-flash, gemini-1.5-flash, gemini-1.5-pro)
+  Future<void> setModel(String modelId) async {
+    if (_selectedModelId == modelId && _model != null) return;
+    _selectedModelId = modelId;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_prefsModelKey, modelId);
+
+    _resetChatSession();
+    notifyListeners();
+  }
 
   /// Initialize the AI service with all required app dependencies.
   Future<void> initialize({
@@ -89,16 +150,21 @@ Strict Guidelines:
     required LocationRepository locationRepo,
     required MeetingRepository meetingRepo,
     required SoundSchedulerService soundService,
+    EmergencyCallsRepository? callsRepo,
   }) async {
+    final prefs = await SharedPreferences.getInstance();
+    _selectedModelId = prefs.getString(_prefsModelKey) ?? 'gemini-2.0-flash';
+
     _toolsProvider = AiToolsProvider(
       scheduleRepo: scheduleRepo,
       ruleEngine: ruleEngine,
       locationRepo: locationRepo,
       meetingRepo: meetingRepo,
       soundService: soundService,
+      callsRepo: callsRepo,
     );
 
-    if (_isInitialized && _isAvailable) return;
+    if (_isInitialized && _isAvailable && _model != null) return;
 
     try {
       if (Firebase.apps.isEmpty) {
@@ -112,7 +178,7 @@ Strict Guidelines:
 
       // Initialize Gemini model through Firebase AI Logic (Google AI / Gemini Developer API free tier)
       _model = FirebaseAI.googleAI().generativeModel(
-        model: 'gemini-2.0-flash',
+        model: _selectedModelId,
         tools: _toolsProvider.tools,
         systemInstruction: Content.system(_systemPrompt),
       );
@@ -158,7 +224,7 @@ Strict Guidelines:
       if (!_isAvailable || _chatSession == null) {
         if (Firebase.apps.isNotEmpty) {
           _model = FirebaseAI.googleAI().generativeModel(
-            model: 'gemini-2.0-flash',
+            model: _selectedModelId,
             tools: _toolsProvider.tools,
             systemInstruction: Content.system(_systemPrompt),
           );
@@ -232,23 +298,45 @@ Strict Guidelines:
             '• Last Verified: Just now';
       }
 
-      // 2. Set sound mode
-      if (lower.contains('silent') || lower.contains('mute')) {
-        final res = await _toolsProvider.handleFunctionCall(const FunctionCall('setSoundMode', {'mode': 'SILENT'}));
-        if (res['success'] == true) {
-          return '🔕 Phone sound profile set to **SILENT** mode.\nHardware verified: ${res['appliedMode']}';
+      // 2. Emergency Calls & VIP Whitelist
+      if (lower.contains('vip') ||
+          lower.contains('emergency call') ||
+          lower.contains('repeat call') ||
+          (lower.contains('who') && lower.contains('call')) ||
+          (lower.contains('incoming') && lower.contains('call'))) {
+        final res = await _toolsProvider.handleFunctionCall(const FunctionCall('getEmergencyCallSettings', {}));
+        final vips = (res['vipContacts'] as List?) ?? [];
+        final repeatOn = res['repeatCallsEnabled'] == true ? 'Active' : 'Disabled';
+        final buffer = StringBuffer('📞 **Priority Level 1: Emergency Calls Protection**\n');
+        buffer.writeln('• Repeat Caller Safeguard: **$repeatOn** (${res['requiredCallCount']} calls in ${res['repeatWindowMinutes']} min)');
+        buffer.writeln('• VIP Whitelist Contacts: **${res['vipContactsCount']} contacts**\n');
+        for (final v in vips) {
+          final map = Map<String, Object?>.from(v as Map);
+          buffer.writeln('  - **${map['name']}** (${map['relationshipTag']}): ${map['phoneNumber']} ➔ 🔔 ${map['behavior']}');
         }
+        buffer.writeln('\n💡 VIP calls bypass silent and DND modes even when phone is muted.');
+        return buffer.toString();
       }
-      if (lower.contains('vibrate')) {
-        final res = await _toolsProvider.handleFunctionCall(const FunctionCall('setSoundMode', {'mode': 'VIBRATE'}));
-        if (res['success'] == true) {
-          return '📳 Phone sound profile set to **VIBRATE** mode.\nHardware verified: ${res['appliedMode']}';
+
+      // 3. Set sound mode (ensure it's not a query about calls, rules, or reasons)
+      if (!lower.contains('call') && !lower.contains('who') && !lower.contains('why') && !lower.contains('rule')) {
+        if (lower.contains('silent') || lower.contains('mute')) {
+          final res = await _toolsProvider.handleFunctionCall(const FunctionCall('setSoundMode', {'mode': 'SILENT'}));
+          if (res['success'] == true) {
+            return '🔕 Phone sound profile set to **SILENT** mode.\nHardware verified: ${res['appliedMode']}';
+          }
         }
-      }
-      if (lower.contains('normal') || lower.contains('unmute') || lower.contains('ring')) {
-        final res = await _toolsProvider.handleFunctionCall(const FunctionCall('setSoundMode', {'mode': 'NORMAL'}));
-        if (res['success'] == true) {
-          return '🔔 Phone sound profile restored to **NORMAL** mode.\nHardware verified: ${res['appliedMode']}';
+        if (lower.contains('vibrate')) {
+          final res = await _toolsProvider.handleFunctionCall(const FunctionCall('setSoundMode', {'mode': 'VIBRATE'}));
+          if (res['success'] == true) {
+            return '📳 Phone sound profile set to **VIBRATE** mode.\nHardware verified: ${res['appliedMode']}';
+          }
+        }
+        if (lower.contains('normal') || lower.contains('unmute') || lower.contains('ring')) {
+          final res = await _toolsProvider.handleFunctionCall(const FunctionCall('setSoundMode', {'mode': 'NORMAL'}));
+          if (res['success'] == true) {
+            return '🔔 Phone sound profile restored to **NORMAL** mode.\nHardware verified: ${res['appliedMode']}';
+          }
         }
       }
 
@@ -422,7 +510,9 @@ Strict Guidelines:
             '• Calendar: ${res['calendarPermissionGranted'] == true ? '✅ Granted' : '❌ Missing'}';
       }
 
-      // 6. Explain state
+
+
+      // 7. Explain state
       if (lower.contains('why') || lower.contains('explain') || lower.contains('conflict')) {
         final res = await _toolsProvider.handleFunctionCall(const FunctionCall('explainCurrentState', {}));
         return '🧠 **SilentSync Rule Engine State**:\n'

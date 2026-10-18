@@ -6,6 +6,7 @@ import '../../time_rules/data/schedule_repository.dart';
 import '../../rules/data/rule_engine_service.dart';
 import '../../location/data/location_repository.dart';
 import '../../meetings/data/meeting_repository.dart';
+import '../../calls/data/emergency_calls_repository.dart';
 import '../../../core/services/sound_scheduler_service.dart';
 import '../data/ai_assistant_service.dart';
 
@@ -44,6 +45,7 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
       locationRepo: widget.locationRepo,
       meetingRepo: MeetingRepository(),
       soundService: SoundSchedulerService(),
+      callsRepo: EmergencyCallsRepository(),
     );
     if (mounted) {
       setState(() => _isInitializing = false);
@@ -173,36 +175,50 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
                   ),
                 ),
                 const SizedBox(height: 1),
-                Row(
-                  children: [
-                    Container(
-                      width: 6,
-                      height: 6,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: _isInitializing
-                            ? AppColors.warningOrange
-                            : _aiService.isAvailable
-                                ? AppColors.accentGreen
-                                : AppColors.errorRed,
-                      ),
+                InkWell(
+                  onTap: () => _showModelSelectorModal(context, isDark),
+                  borderRadius: BorderRadius.circular(8),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2, horizontal: 2),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 6,
+                          height: 6,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: _isInitializing
+                                ? AppColors.warningOrange
+                                : _aiService.isAvailable
+                                    ? AppColors.accentGreen
+                                    : AppColors.errorRed,
+                          ),
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          _isInitializing
+                              ? 'Connecting...'
+                              : _aiService.isAvailable
+                                  ? '${_aiService.currentModelOption.displayName} · Free'
+                                  : 'Offline',
+                          style: TextStyle(
+                            color: isDark
+                                ? AppColors.darkTextSecondary
+                                : AppColors.textSecondary,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(width: 3),
+                        Icon(
+                          Icons.keyboard_arrow_down_rounded,
+                          size: 14,
+                          color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 5),
-                    Text(
-                      _isInitializing
-                          ? 'Connecting...'
-                          : _aiService.isAvailable
-                              ? 'Gemini 2.0 Flash · Free Tier'
-                              : 'Offline',
-                      style: TextStyle(
-                        color: isDark
-                            ? AppColors.darkTextSecondary
-                            : AppColors.textSecondary,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ],
             ),
@@ -308,6 +324,14 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
           label: '📅 Upload / Import College Timetable',
           color: const Color(0xFF8B5CF6),
           onTap: () => _showUploadTimetableModal(context, isDark),
+        ),
+        const SizedBox(height: 8),
+        _QuickActionChip(
+          icon: Icons.phone_in_talk_rounded,
+          label: '📞 Who can call me during silent mode?',
+          color: const Color(0xFFE11D48),
+          onTap: () => _sendQuickMessage(
+              'Who can call me during silent mode? Show my VIP emergency whitelist.'),
         ),
         const SizedBox(height: 8),
         _QuickActionChip(
@@ -551,6 +575,182 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
               ),
             );
           },
+        );
+      },
+    );
+  }
+
+  void _showModelSelectorModal(BuildContext context, bool isDark) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (modalCtx) {
+        return Container(
+          padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
+          decoration: BoxDecoration(
+            color: isDark ? AppColors.darkCard : Colors.white,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.2),
+                blurRadius: 20,
+                offset: const Offset(0, -4),
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: isDark ? Colors.white24 : Colors.black12,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: const Icon(Icons.psychology_rounded, color: Colors.white, size: 24),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Choose Free AI Model',
+                          style: TextStyle(
+                            color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        Text(
+                          'Zero monetary cost · Google AI Developer API free tier',
+                          style: TextStyle(
+                            color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 18),
+              ...kAvailableFreeAiModels.map((option) {
+                final isSelected = _aiService.selectedModelId == option.id;
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  decoration: BoxDecoration(
+                    color: isSelected
+                        ? (isDark ? const Color(0xFF312E81) : const Color(0xFFEEF2FF))
+                        : (isDark ? AppColors.darkInputFill : const Color(0xFFF8FAFC)),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: isSelected
+                          ? AppColors.violetAccent
+                          : (isDark ? AppColors.darkBorder : AppColors.lightBorder),
+                      width: isSelected ? 1.5 : 1,
+                    ),
+                  ),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: () async {
+                      Navigator.of(modalCtx).pop();
+                      await _aiService.setModel(option.id);
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('Switched to ${option.displayName} (Free Tier)'),
+                            backgroundColor: AppColors.violetAccent,
+                            behavior: SnackBarBehavior.floating,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                        );
+                      }
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Row(
+                        children: [
+                          Icon(
+                            isSelected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                            color: isSelected ? AppColors.violetAccent : (isDark ? Colors.white38 : Colors.black26),
+                            size: 22,
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Text(
+                                      option.displayName,
+                                      style: TextStyle(
+                                        color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: isSelected
+                                            ? AppColors.violetAccent.withValues(alpha: 0.2)
+                                            : (isDark ? Colors.white10 : Colors.black.withValues(alpha: 0.05)),
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Text(
+                                        option.badge,
+                                        style: TextStyle(
+                                          color: isSelected ? AppColors.violetAccent : (isDark ? Colors.white70 : Colors.black54),
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  option.description,
+                                  style: TextStyle(
+                                    color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                                    fontSize: 12,
+                                    height: 1.3,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              }),
+            ],
+          ),
         );
       },
     );

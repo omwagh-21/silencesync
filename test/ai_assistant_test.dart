@@ -269,6 +269,28 @@ void main() {
       expect(addedOs.repeatDays, [1, 3, 5]);
       expect(addedOs.mode, SilenceMode.silent);
     });
+
+    test('getEmergencyCallSettings and addVipContact manage Priority Level 1 overrides', () async {
+      final settings = await toolsProvider.handleFunctionCall(
+        const FunctionCall('getEmergencyCallSettings', {}),
+      );
+
+      expect(settings['priority'], contains('Level 1'));
+      expect(settings.containsKey('vipContacts'), isTrue);
+      expect(settings['repeatCallsEnabled'], isTrue);
+
+      final addResult = await toolsProvider.handleFunctionCall(
+        const FunctionCall('addVipContact', {
+          'name': 'Grandma',
+          'phoneNumber': '+1 555 444 3322',
+          'relationshipTag': 'Family',
+          'behavior': 'normalMaxVolume',
+        }),
+      );
+
+      expect(addResult['success'], isTrue);
+      expect(addResult['message'], contains('Grandma'));
+    });
   });
 
   group('AiAssistantService Unit Tests', () {
@@ -293,6 +315,28 @@ void main() {
 
       // Verify offline or unconfigured handling does not crash
       expect(service.isInitialized, isTrue);
+    });
+
+    test('switches free AI model and remembers user preference', () async {
+      final service = AiAssistantService();
+      await service.initialize(
+        scheduleRepo: scheduleRepo,
+        ruleEngine: ruleEngine,
+        locationRepo: locationRepo,
+        meetingRepo: meetingRepo,
+        soundService: soundService,
+      );
+
+      expect(service.selectedModelId, 'gemini-2.0-flash');
+      expect(service.currentModelOption.badge, contains('Best Free Model'));
+
+      await service.setModel('gemini-1.5-flash');
+      expect(service.selectedModelId, 'gemini-1.5-flash');
+      expect(service.currentModelOption.displayName, 'Gemini 1.5 Flash');
+
+      // Switch back to Gemini 2.0 Flash
+      await service.setModel('gemini-2.0-flash');
+      expect(service.selectedModelId, 'gemini-2.0-flash');
     });
 
     test('processes timetable text import seamlessly via local fallback', () async {
@@ -325,6 +369,24 @@ Wednesday:
       // Verify schedules were registered in repository
       expect(scheduleRepo.schedules.length, greaterThan(initialCount));
     });
+
+    test('responds to call and VIP whitelist questions via fallback', () async {
+      final service = AiAssistantService();
+      await service.initialize(
+        scheduleRepo: scheduleRepo,
+        ruleEngine: ruleEngine,
+        locationRepo: locationRepo,
+        meetingRepo: meetingRepo,
+        soundService: soundService,
+      );
+
+      await service.sendMessage('Who can call me during silent mode? Show my VIP emergency whitelist.');
+
+      expect(service.messages.length, greaterThanOrEqualTo(2));
+      final reply = service.messages.last.text;
+      expect(reply.contains('Emergency Calls Protection') || reply.contains('VIP'), isTrue);
+      expect(reply.contains('Priority Level 1'), isTrue);
+    });
   });
 
   group('AiAssistantPage Widget Tests', () {
@@ -350,13 +412,15 @@ Wednesday:
 
       await tester.pump();
 
-      // Verify Header
+      // Verify Header and Model Indicator
       expect(find.text('SilentSync AI'), findsOneWidget);
       expect(find.byIcon(Icons.auto_awesome_rounded), findsWidgets);
+      expect(find.textContaining('Gemini'), findsWidgets);
 
       // Verify Welcome view suggestion chips
       expect(find.text('SilentSync AI Assistant'), findsOneWidget);
       expect(find.text('📅 Upload / Import College Timetable'), findsOneWidget);
+      expect(find.text('📞 Who can call me during silent mode?'), findsOneWidget);
       expect(find.text('Silence my phone tomorrow 9 AM to 1 PM'), findsOneWidget);
       expect(find.text('What rules are currently active?'), findsOneWidget);
       expect(find.text('Why is my phone still silent?'), findsOneWidget);
