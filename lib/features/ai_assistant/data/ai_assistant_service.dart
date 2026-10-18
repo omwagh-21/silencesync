@@ -284,6 +284,29 @@ Strict Guidelines:
     final lower = userText.toLowerCase().trim();
 
     try {
+      // 0. Greetings & Capabilities
+      if (lower == 'hi' ||
+          lower == 'hello' ||
+          lower == 'hey' ||
+          lower.startsWith('hi ') ||
+          lower.startsWith('hello ') ||
+          lower.startsWith('hey ') ||
+          lower.contains('who are you') ||
+          lower.contains('what can you do') ||
+          lower.contains('help') ||
+          lower == 'commands') {
+        return '👋 **Hello! I am SilentSync AI**, your smart smartphone automation companion.\n\n'
+            'Here is what I can do for you right now:\n'
+            '• 🔕 **Change Sound Profile**: *"Set sound to silent"*, *"Vibrate"*, *"Normal"*\n'
+            '• 📱 **Check Status**: *"What is my current sound mode?"*, *"Why is my phone silent?"*\n'
+            '• 📅 **Manage Routines**: *"Show all schedules"*, *"Create schedule Study from 14:00 to 16:00"*\n'
+            '• 📋 **Import Timetable**: Upload or paste your class timetable to create schedules automatically!\n'
+            '• 📞 **Emergency Calls**: *"Who can call me during silent mode?"*, *"Toggle repeat call detection"*\n'
+            '• 📍 **Geofences & Places**: *"Show saved locations"*\n'
+            '• 🗓️ **Calendar Meetings**: *"Check upcoming meetings"*\n'
+            '• 🛡️ **Permissions**: *"Check app permissions"*';
+      }
+
       // 1. Check sound profile
       if (lower.contains('sound') ||
           (lower.contains('profile') || lower.contains('mode')) &&
@@ -298,7 +321,45 @@ Strict Guidelines:
             '• Last Verified: Just now';
       }
 
-      // 2. Emergency Calls & VIP Whitelist
+      // 2. Emergency Calls & VIP Whitelist Actions
+      if (lower.contains('toggle repeat') ||
+          (lower.contains('repeat') && (lower.contains('enable') || lower.contains('disable') || lower.contains('turn on') || lower.contains('turn off')))) {
+        final enable = !lower.contains('disable') && !lower.contains('turn off');
+        final res = await _toolsProvider.handleFunctionCall(FunctionCall('toggleRepeatCallDetection', {'enabled': enable}));
+        return '📞 Repeat Caller Protection is now **${res['enabled'] == true ? 'ENABLED' : 'DISABLED'}**.\n'
+            '• Calls required: ${res['requiredCalls']} within ${res['windowMinutes']} minutes.\n'
+            '• Second/third urgent calls will ring at full volume even in Silent mode.';
+      }
+
+      if (lower.contains('simulate') && lower.contains('call') || lower.contains('test call')) {
+        final res = await _toolsProvider.handleFunctionCall(const FunctionCall('simulateEmergencyCall', {'callerNumber': '+91 98765 43210'}));
+        return '🚨 **Emergency Call Simulation Triggered**:\n'
+            '• Caller: ${res['callerNumber']}\n'
+            '• Is VIP Whitelisted: ${res['isVip']}\n'
+            '• Repeat Count: ${res['callCount']}\n'
+            '• Ringing Overridden: ${res['ringerOverridden']}\n'
+            '• Outcome: ${res['outcome']}';
+      }
+
+      if (lower.contains('add') && lower.contains('vip')) {
+        final phoneMatch = RegExp(r'(\+?\d[\d\s-]{7,15}\d)').firstMatch(userText);
+        final phone = phoneMatch?.group(1)?.replaceAll(RegExp(r'\s+'), '') ?? '+919876543210';
+        var name = userText
+            .replaceAll(RegExp(r'add|vip|contact|to|whitelist', caseSensitive: false), '')
+            .replaceAll(phone, '')
+            .trim();
+        if (name.isEmpty) name = 'Emergency Contact';
+        final res = await _toolsProvider.handleFunctionCall(FunctionCall('addVipContact', {
+          'name': name,
+          'phoneNumber': phone,
+          'relationshipTag': 'Family',
+        }));
+        return '⭐ **VIP Contact Added**:\n'
+            '• Name: **${res['name']}**\n'
+            '• Phone: ${res['phoneNumber']}\n'
+            '• Behavior: Always rings at full volume during silent mode';
+      }
+
       if (lower.contains('vip') ||
           lower.contains('emergency call') ||
           lower.contains('repeat call') ||
@@ -512,7 +573,37 @@ Strict Guidelines:
 
 
 
-      // 7. Explain state
+      // 6. Geofences
+      if (lower.contains('geofence') || lower.contains('location') || lower.contains('places')) {
+        final res = await _toolsProvider.handleFunctionCall(const FunctionCall('getGeofences', {}));
+        final fences = (res['geofences'] as List?) ?? [];
+        if (fences.isEmpty) {
+          return '📍 No location geofences saved yet.\n\nAdd one from the **Geofences** tab (e.g. Library, Hospital, Office) to auto-silence upon arrival.';
+        }
+        final buffer = StringBuffer('📍 **Configured Geofences (${res['totalCount']})**:\n');
+        for (final f in fences) {
+          final map = Map<String, Object?>.from(f as Map);
+          buffer.writeln('• **${map['name']}** (${map['radiusMeters']}m radius) ➔ 🔕 ${map['targetProfile']}');
+        }
+        return buffer.toString();
+      }
+
+      // 7. Meetings & Calendar
+      if (lower.contains('meeting') || lower.contains('calendar') || lower.contains('event')) {
+        final res = await _toolsProvider.handleFunctionCall(const FunctionCall('getMeetings', {}));
+        final meetings = (res['meetings'] as List?) ?? [];
+        if (meetings.isEmpty) {
+          return '🗓️ No upcoming calendar meetings detected. Your calendar schedule is clear!';
+        }
+        final buffer = StringBuffer('🗓️ **Upcoming Meetings (${res['totalCount']})**:\n');
+        for (final m in meetings) {
+          final map = Map<String, Object?>.from(m as Map);
+          buffer.writeln('• **${map['title']}**: ${map['startTime']} – ${map['endTime']}');
+        }
+        return buffer.toString();
+      }
+
+      // 8. Explain state
       if (lower.contains('why') || lower.contains('explain') || lower.contains('conflict')) {
         final res = await _toolsProvider.handleFunctionCall(const FunctionCall('explainCurrentState', {}));
         return '🧠 **SilentSync Rule Engine State**:\n'
@@ -521,6 +612,17 @@ Strict Guidelines:
             '• Priority Level: Level ${res['highestPriorityLevel']} / 5\n'
             '• Explanation: ${res['explanation']}';
       }
+
+      // 9. Conversational Smart Fallback
+      return '🤖 **SilentSync Assistant**:\n'
+          'I understood your request: *"$userText"*\n\n'
+          'Here are some supported commands you can try right now:\n'
+          '• *"Set sound to silent"* or *"Normal"*\n'
+          '• *"What is my sound profile?"*\n'
+          '• *"Create schedule Study from 14:00 to 16:00"*\n'
+          '• *"Who can call me during silent mode?"*\n'
+          '• *"Check app permissions"*\n\n'
+          '💡 To enable full free-form Gemini reasoning, click **Enable** on the Gemini Developer API in your Google Cloud / Firebase console.';
     } catch (e) {
       debugPrint('Local intent fallback error: $e');
     }
@@ -598,13 +700,12 @@ Strict Guidelines:
           'All local routines, geofences, and manual sound controls continue working offline.';
     }
 
-    if (msg.contains('permission') || msg.contains('unauthenticated') || msg.contains('api_key') || msg.contains('app_check')) {
-      return '🔑 **Firebase AI Logic Activation (Free Tier)**:\n\n'
-          'To enable Gemini 2.0 Flash in your Firebase console:\n'
-          '1. Open https://console.firebase.google.com/project/silencesync-39942/ai-logic\n'
-          '2. Click **Get Started** under **AI Logic**\n'
-          '3. Choose the **Gemini Developer API** (100% Free, no credit card or billing required)\n\n'
-          '💡 In the meantime, local automation commands like *"Set sound to silent"*, *"Check sound mode"*, and *"Create schedule <name> from <time> to <time>"* work directly!';
+    if (msg.contains('permission') || msg.contains('unauthenticated') || msg.contains('api_key') || msg.contains('app_check') || msg.contains('service_disabled')) {
+      return '🔑 **Gemini 2.0 Flash Activation (Free Tier)**:\n\n'
+          'To enable Gemini Developer API in your project (100% free, zero cost):\n'
+          '1. Visit: https://console.developers.google.com/apis/api/generativelanguage.googleapis.com/overview?project=118610332612\n'
+          '2. Click the blue **ENABLE** button\n\n'
+          '⚡ All automation commands like *"Set sound to silent"*, *"Import timetable"*, and *"Check call settings"* continue working locally in the app!';
     }
 
     if (msg.contains('not_found') || msg.contains('model')) {
