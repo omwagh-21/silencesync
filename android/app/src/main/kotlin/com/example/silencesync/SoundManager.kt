@@ -114,6 +114,7 @@ object SoundManager {
 
         dismissActiveNotification(context)
         SilenceSyncForegroundService.updateNotification(context)
+        checkAndShowMissedCallsAlert(context)
         return true
     }
 
@@ -229,6 +230,54 @@ object SoundManager {
         } catch (e: Exception) {
             Log.e(TAG, "Error setting immediate mode: ${e.message}", e)
             return false
+        }
+    }
+
+    private fun checkAndShowMissedCallsAlert(context: Context) {
+        val prefs = context.getSharedPreferences(AlarmHelper.PREFS_NAME, Context.MODE_PRIVATE)
+        val alertsEnabled = prefs.getBoolean("flutter.silencesync_missed_alerts_enabled", true)
+        if (!alertsEnabled) return
+
+        val missedJson = prefs.getString("flutter.silencesync_missed_silent_calls", null) ?: return
+        try {
+            val array = org.json.JSONArray(missedJson)
+            if (array.length() > 0) {
+                val count = array.length()
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+
+                val channelId = "silencesync_missed_alerts_channel"
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    val channel = NotificationChannel(
+                        channelId,
+                        "Missed Calls During Silence",
+                        NotificationManager.IMPORTANCE_DEFAULT
+                    ).apply {
+                        description = "Alerts about missed phone calls after quiet time ends"
+                    }
+                    nm.createNotificationChannel(channel)
+                }
+
+                val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
+                val contentPendingIntent = PendingIntent.getActivity(
+                    context,
+                    0,
+                    launchIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+
+                val notif = NotificationCompat.Builder(context, channelId)
+                    .setSmallIcon(R.mipmap.ic_launcher)
+                    .setContentTitle("Missed Calls During Quiet Mode")
+                    .setContentText("You had $count missed call${if (count > 1) "s" else ""} during your silent routine.")
+                    .setAutoCancel(true)
+                    .setContentIntent(contentPendingIntent)
+                    .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                    .build()
+
+                nm.notify(9922, notif)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error checking missed calls alert: ${e.message}")
         }
     }
 }

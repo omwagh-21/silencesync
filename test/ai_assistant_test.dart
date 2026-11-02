@@ -12,6 +12,8 @@ import 'package:silencesync/features/location/data/location_repository.dart';
 import 'package:silencesync/features/meetings/data/meeting_repository.dart';
 import 'package:silencesync/features/ai_assistant/data/ai_tools_provider.dart';
 import 'package:silencesync/features/ai_assistant/data/ai_assistant_service.dart';
+import 'package:silencesync/features/ai_assistant/data/nlp_intent_parser.dart';
+import 'package:silencesync/features/ai_assistant/data/ai_knowledge_base.dart';
 import 'package:silencesync/features/ai_assistant/presentation/ai_assistant_page.dart';
 
 void main() {
@@ -291,6 +293,45 @@ void main() {
       expect(addResult['success'], isTrue);
       expect(addResult['message'], contains('Grandma'));
     });
+
+    test('createMeeting persists calendar meeting in MeetingRepository', () async {
+      final initialCount = meetingRepo.meetings.length;
+
+      final result = await toolsProvider.handleFunctionCall(
+        const FunctionCall('createMeeting', {
+          'title': 'Sprint Retrospective',
+          'startHour': 15,
+          'startMinute': 30,
+          'endHour': 16,
+          'endMinute': 30,
+          'dayOffset': 1,
+          'location': 'Google Meet',
+          'mode': 'silent',
+        }),
+      );
+
+      expect(result['success'], isTrue);
+      expect(meetingRepo.meetings.length, initialCount + 1);
+      final created = meetingRepo.meetings.firstWhere((m) => m.title == 'Sprint Retrospective');
+      expect(created.title, 'Sprint Retrospective');
+      expect(created.location, 'Google Meet');
+      expect(created.silenceMode, SilenceMode.silent);
+    });
+
+    test('selectLocation selects or creates geofence and activates quiet mode', () async {
+      final result = await toolsProvider.handleFunctionCall(
+        const FunctionCall('selectLocation', {
+          'locationName': 'City Central Library',
+          'mode': 'silent',
+          'radiusMeters': 200.0,
+        }),
+      );
+
+      expect(result['success'], isTrue);
+      expect(locationRepo.locations.any((l) => l.name == 'City Central Library'), isTrue);
+      expect(ruleEngine.winningRule, isNotNull);
+      expect(ruleEngine.winningRule?.title, 'City Central Library');
+    });
   });
 
   group('AiAssistantService Unit Tests', () {
@@ -327,16 +368,16 @@ void main() {
         soundService: soundService,
       );
 
-      expect(service.selectedModelId, 'gemini-2.0-flash');
-      expect(service.currentModelOption.badge, contains('Best Free Model'));
+      expect(service.selectedModelId, 'llama3.2:3b');
+      expect(service.currentModelOption.badge, contains('Best Accuracy'));
 
-      await service.setModel('gemini-1.5-flash');
-      expect(service.selectedModelId, 'gemini-1.5-flash');
-      expect(service.currentModelOption.displayName, 'Gemini 1.5 Flash');
+      await service.setModel('llama3.2:1b');
+      expect(service.selectedModelId, 'llama3.2:1b');
+      expect(service.currentModelOption.displayName, 'Llama 3.2 1B');
 
-      // Switch back to Gemini 2.0 Flash
-      await service.setModel('gemini-2.0-flash');
-      expect(service.selectedModelId, 'gemini-2.0-flash');
+      // Switch back to Llama 3.2 3B
+      await service.setModel('llama3.2:3b');
+      expect(service.selectedModelId, 'llama3.2:3b');
     });
 
     test('processes timetable text import seamlessly via local fallback', () async {
@@ -399,6 +440,8 @@ Wednesday:
         tester.view.resetDevicePixelRatio();
       });
 
+      AiAssistantService().clearConversation();
+
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -415,11 +458,11 @@ Wednesday:
       // Verify Header and Model Indicator
       expect(find.text('SilentSync AI'), findsOneWidget);
       expect(find.byIcon(Icons.auto_awesome_rounded), findsWidgets);
-      expect(find.textContaining('Gemini'), findsWidgets);
+      expect(find.byIcon(Icons.keyboard_arrow_down_rounded), findsOneWidget);
 
       // Verify Welcome view suggestion chips
       expect(find.text('SilentSync AI Assistant'), findsOneWidget);
-      expect(find.text('📅 Upload / Import College Timetable'), findsOneWidget);
+      expect(find.text('📅 Import College Timetable Text'), findsOneWidget);
       expect(find.text('📞 Who can call me during silent mode?'), findsOneWidget);
       expect(find.text('Silence my phone tomorrow 9 AM to 1 PM'), findsOneWidget);
       expect(find.text('What rules are currently active?'), findsOneWidget);
@@ -428,6 +471,140 @@ Wednesday:
       // Verify Text Field & Timetable upload action icon
       expect(find.byType(TextField), findsOneWidget);
       expect(find.byIcon(Icons.calendar_month_rounded), findsWidgets);
+    });
+  });
+
+  group('NlpIntentParser & Specific Date Meeting Tests', () {
+    test('parses specific date "15 November at 3 PM called Team Sync"', () {
+      final parsed = NlpIntentParser.parseMeetingPrompt(
+        'create meeting on 15 November at 3 PM called Team Sync',
+      );
+
+      expect(parsed.hasExplicitDate, isTrue);
+      expect(parsed.startTime.month, 11);
+      expect(parsed.startTime.day, 15);
+      expect(parsed.startTime.hour, 15);
+      expect(parsed.startTime.minute, 0);
+      expect(parsed.endTime.hour, 16);
+      expect(parsed.title, 'Team Sync');
+      expect(parsed.mode, SilenceMode.silent);
+    });
+
+    test('parses date with range "5th Dec 10 AM to 11 AM called Budget Discussion"', () {
+      final parsed = NlpIntentParser.parseMeetingPrompt(
+        'schedule meeting for 5th Dec 10 AM to 11 AM called Budget Discussion',
+      );
+
+      expect(parsed.hasExplicitDate, isTrue);
+      expect(parsed.startTime.month, 12);
+      expect(parsed.startTime.day, 5);
+      expect(parsed.startTime.hour, 10);
+      expect(parsed.endTime.hour, 11);
+      expect(parsed.title, 'Budget Discussion');
+    });
+
+    test('parses ISO format date "2026-11-20 from 14:00 to 15:30 online"', () {
+      final parsed = NlpIntentParser.parseMeetingPrompt(
+        'meeting on 2026-11-20 from 14:00 to 15:30 online in vibrate mode',
+      );
+
+      expect(parsed.hasExplicitDate, isTrue);
+      expect(parsed.startTime.year, 2026);
+      expect(parsed.startTime.month, 11);
+      expect(parsed.startTime.day, 20);
+      expect(parsed.startTime.hour, 14);
+      expect(parsed.startTime.minute, 0);
+      expect(parsed.endTime.hour, 15);
+      expect(parsed.endTime.minute, 30);
+      expect(parsed.location, 'Google Meet');
+      expect(parsed.mode, SilenceMode.vibrate);
+    });
+
+    test('parses relative day "tomorrow at 4 pm with doctor"', () {
+      final parsed = NlpIntentParser.parseMeetingPrompt(
+        'doctor appointment tomorrow at 4 pm',
+      );
+
+      final expectedTomorrow = DateTime.now().add(const Duration(days: 1));
+      expect(parsed.hasExplicitDate, isTrue);
+      expect(parsed.startTime.day, expectedTomorrow.day);
+      expect(parsed.startTime.hour, 16);
+      expect(parsed.title, 'Doctor Appointment');
+    });
+
+    test('createMeeting tool stores meeting with exact specific date in MeetingRepository', () async {
+      final result = await toolsProvider.handleFunctionCall(
+        const FunctionCall('createMeeting', {
+          'title': 'Board Review',
+          'year': 2026,
+          'month': 11,
+          'day': 18,
+          'startHour': 14,
+          'startMinute': 30,
+          'endHour': 16,
+          'endMinute': 0,
+          'location': 'Boardroom A',
+          'mode': 'silent',
+        }),
+      );
+
+      expect(result['success'], isTrue);
+      final meetingData = result['meeting'] as Map<String, dynamic>;
+      expect(meetingData['title'], 'Board Review');
+      expect(meetingData['location'], 'Boardroom A');
+
+      // Verify stored in repository
+      final saved = meetingRepo.meetings.where((m) => m.title == 'Board Review').toList();
+      expect(saved.isNotEmpty, isTrue);
+      expect(saved.first.startTime.year, 2026);
+      expect(saved.first.startTime.month, 11);
+      expect(saved.first.startTime.day, 18);
+      expect(saved.first.startTime.hour, 14);
+      expect(saved.first.startTime.minute, 30);
+    });
+  });
+
+  group('AiKnowledgeBase Multi-Persona Tests', () {
+    test('answers alarm safety questions with audio stream explanation', () {
+      final res = AiKnowledgeBase.matchQuery('will my morning alarm ring if phone is silent?');
+      expect(res, isNotNull);
+      expect(res!.category, 'alarm_safety');
+      expect(res.text.contains('STREAM_ALARM'), isTrue);
+    });
+
+    test('answers flip to silence sensor inquiries', () {
+      final res = AiKnowledgeBase.matchQuery('how does flip to silence work on table?');
+      expect(res, isNotNull);
+      expect(res!.category, 'flip_gesture');
+      expect(res.text.contains('accelerometer'), isTrue);
+    });
+
+    test('answers emergency caller repeat detection questions', () {
+      final res = AiKnowledgeBase.matchQuery('what happens if there is an emergency call from family?');
+      expect(res, isNotNull);
+      expect(res!.category, 'emergency_calls');
+      expect(res.text.contains('2 or more times'), isTrue);
+    });
+
+    test('answers night shift worker day sleep questions', () {
+      final res = AiKnowledgeBase.matchQuery('I do night shift nursing, how to mute during day sleep?');
+      expect(res, isNotNull);
+      expect(res!.category, 'night_shift');
+      expect(res.text.contains('08:00 AM'), isTrue);
+    });
+
+    test('answers Hinglish / regional style questions', () {
+      final res = AiKnowledgeBase.matchQuery('namaste phone silent karo');
+      expect(res, isNotNull);
+      expect(res!.category, 'hinglish_friendly');
+      expect(res.text.contains('Namaste!'), isTrue);
+    });
+
+    test('answers cinema etiquette questions', () {
+      final res = AiKnowledgeBase.matchQuery('going to a movie tonight');
+      expect(res, isNotNull);
+      expect(res!.category, 'cinema_etiquette');
+      expect(res.text.contains('Cinema'), isTrue);
     });
   });
 }

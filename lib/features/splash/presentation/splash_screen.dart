@@ -76,17 +76,17 @@ class _SplashScreenState extends State<SplashScreen>
           Positioned(
             top: -120,
             right: -100,
-            child: _Glow(color: AppColors.primary.withValues(alpha: 0.25), size: 380),
+            child: _Glow(color: AppColors.primary.withValues(alpha: 0.22), size: 380),
           ),
           Positioned(
             bottom: -140,
             left: -120,
-            child: _Glow(color: AppColors.secondary.withValues(alpha: 0.20), size: 400),
+            child: _Glow(color: AppColors.secondary.withValues(alpha: 0.18), size: 400),
           ),
           Positioned(
             top: 250,
             left: -60,
-            child: _Glow(color: AppColors.accentGreen.withValues(alpha: 0.08), size: 260),
+            child: _Glow(color: AppColors.cyanAccent.withValues(alpha: 0.12), size: 260),
           ),
 
           // Fluid animated realistic sine wave background that waves across the screen (GPU isolated)
@@ -156,27 +156,12 @@ class _SplashScreenState extends State<SplashScreen>
                                       width: 135,
                                       height: 135,
                                       decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        gradient: const LinearGradient(
-                                          colors: [Color(0xFF1E243D), Color(0xFF131726)],
-                                          begin: Alignment.topLeft,
-                                          end: Alignment.bottomRight,
-                                        ),
-                                        border: Border.all(
-                                          color: AppColors.primaryLight.withValues(alpha: 0.6),
-                                          width: 2.2,
-                                        ),
-                                        boxShadow: [
-                                          BoxShadow(
-                                            color: AppColors.primary.withValues(alpha: 0.35),
-                                            blurRadius: 28,
-                                            spreadRadius: 2,
-                                          ),
-                                        ],
+                                        color: Colors.transparent,
+                                        borderRadius: BorderRadius.circular(36),
                                       ),
-                                      padding: const EdgeInsets.all(12),
+                                      padding: const EdgeInsets.all(4),
                                       child: Image.asset(
-                                        'assets/images/silencesync_logo.png',
+                                        'assets/images/silencesync_splash.png',
                                         fit: BoxFit.contain,
                                         errorBuilder: (context, error, stackTrace) => const Icon(
                                           Icons.volume_off_rounded,
@@ -209,15 +194,15 @@ class _SplashScreenState extends State<SplashScreen>
 
                     // App Title
                     const Text(
-                      'SilentSync',
+                      'Smart Phone Silencer',
                       style: TextStyle(
                         color: Colors.white,
-                        fontSize: 34,
+                        fontSize: 28,
                         fontWeight: FontWeight.w800,
                         letterSpacing: -0.4,
                       ),
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 8),
 
                     // Tagline
                     Container(
@@ -227,15 +212,22 @@ class _SplashScreenState extends State<SplashScreen>
                         borderRadius: BorderRadius.circular(20),
                         border: Border.all(color: AppColors.darkBorder),
                       ),
-                      child: const Text(
-                        'Silence That Understands Your Schedule.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: AppColors.darkTextSecondary,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w500,
-                          letterSpacing: 0.2,
-                        ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.shield_outlined, size: 14, color: AppColors.cyanAccent),
+                          SizedBox(width: 6),
+                          Text(
+                            'Silence That Understands Your Schedule',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: AppColors.darkTextSecondary,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w500,
+                              letterSpacing: 0.2,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                     const SizedBox(height: 30),
@@ -318,7 +310,7 @@ class _RealisticWaveBackgroundPainter extends CustomPainter {
     ..strokeWidth = 3.2;
 
   static final Paint _paint3 = Paint()
-    ..color = AppColors.accentGreen.withValues(alpha: 0.09)
+    ..color = AppColors.cyanAccent.withValues(alpha: 0.16)
     ..style = PaintingStyle.stroke
     ..strokeCap = StrokeCap.round
     ..strokeWidth = 2.0;
@@ -393,7 +385,7 @@ class _SoundWaveBarsPainter extends CustomPainter {
 
   static final Paint _paintPrimary = Paint()..color = AppColors.primary;
   static final Paint _paintSecondary = Paint()..color = AppColors.secondary;
-  static final Paint _paintAccent = Paint()..color = AppColors.accentGreen;
+  static final Paint _paintAccent = Paint()..color = AppColors.cyanAccent;
 
   _SoundWaveBarsPainter({required this.phase});
 

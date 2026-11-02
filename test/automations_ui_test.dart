@@ -89,11 +89,12 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Priority Level 1: Emergency Override'), findsOneWidget);
-      expect(find.text('Repeat Caller Detection'), findsOneWidget);
-      expect(find.text('VIP Whitelist Contacts'), findsOneWidget);
-      expect(find.text('Mom (Family)'), findsOneWidget);
-      expect(find.text('Simulate Emergency Incoming Call'), findsOneWidget);
+      expect(find.text('Priority Level 1: Emergency & Priority Bypass'), findsOneWidget);
+      expect(find.text('Whitelisted Contacts (0)'), findsOneWidget);
+      expect(find.text('No Emergency Contacts Yet'), findsOneWidget);
+      expect(find.text('Contacts'), findsOneWidget);
+      expect(find.text('Safeguards'), findsOneWidget);
+      expect(find.text('Test Lab'), findsOneWidget);
     });
 
     testWidgets('renders Phase 6 RuleEnginePage and allows pushing rules to stack', (tester) async {

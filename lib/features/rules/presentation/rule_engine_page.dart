@@ -467,9 +467,9 @@ class _RuleEnginePageState extends State<RuleEnginePage> {
 
             const _PriorityLevelCard(
               level: 2,
-              name: 'User Manual Override',
+              name: 'Manual Override & Flip-to-Silence',
               action: 'Overrides Automations',
-              description: 'When you tap Normal, Vibrate, or Silent on the dashboard, it takes precedence until the user-specified expiration.',
+              description: 'When you tap a mode on the dashboard or place phone face-down on table, it takes precedence until cleared or flipped.',
               color: Color(0xFF2563EB),
               icon: Icons.touch_app_rounded,
             ),

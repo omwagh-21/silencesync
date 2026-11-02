@@ -108,7 +108,8 @@ class LocationRepository extends ChangeNotifier {
   // Real user default coordinates (India / Maharashtra: 19.8762, 75.3433) instead of America
   double _deviceLatitude = 19.8762;
   double _deviceLongitude = 75.3433;
-  double _deviceAccuracy = 15.0;
+  double _deviceAccuracy = 10.0;
+  bool _hasRealGpsFix = false;
   Timer? _gpsMonitorTimer;
 
   List<GeofenceLocationItem> get locations => List.unmodifiable(_locations);
@@ -120,6 +121,17 @@ class LocationRepository extends ChangeNotifier {
   double get deviceLatitude => _deviceLatitude;
   double get deviceLongitude => _deviceLongitude;
   double get deviceAccuracy => _deviceAccuracy;
+  bool get hasRealGpsFix => _hasRealGpsFix;
+
+  String get accuracyDescription {
+    if (_deviceAccuracy <= 15.0) {
+      return 'Pinpoint GPS (±${_deviceAccuracy.toStringAsFixed(1)}m)';
+    } else if (_deviceAccuracy <= 40.0) {
+      return 'Wi-Fi / Fused Fix (±${_deviceAccuracy.toStringAsFixed(0)}m)';
+    } else {
+      return 'Approximate Cell (±${_deviceAccuracy.toStringAsFixed(0)}m)';
+    }
+  }
 
   GeofenceLocationItem? get activeGeofence {
     try {
@@ -168,12 +180,14 @@ class LocationRepository extends ChangeNotifier {
       _hasLocationPermission = await _soundService.isLocationPermissionGranted();
       _isLocationServiceEnabled = await _soundService.isLocationServiceEnabled();
 
-      // Listen to live GPS location stream from Android
+      // Listen to live GPS location stream from Android hardware GNSS and network fusion
       _soundService.onLocationUpdate = (lat, lon, acc) {
         _deviceLatitude = lat;
         _deviceLongitude = lon;
         _deviceAccuracy = acc;
+        _hasRealGpsFix = true;
         _hasLocationPermission = true;
+        _persistCoordinates(lat, lon);
         if (_isAutoGeofenceActive) {
           checkGeofencesAgainstCoordinates(_deviceLatitude, _deviceLongitude);
         }
@@ -189,7 +203,8 @@ class LocationRepository extends ChangeNotifier {
     }
   }
 
-  /// Queries the device's real GPS hardware or fast IP-geolocation to obtain accurate coordinates
+  /// Queries the device's real GPS hardware receiver & fused location provider.
+  /// Never overwrites genuine GPS fixes with distant ISP IP addresses.
   Future<Map<String, double>?> refreshCurrentLocation() async {
     try {
       final loc = await _soundService.getCurrentGpsLocation();
@@ -197,6 +212,7 @@ class LocationRepository extends ChangeNotifier {
         _deviceLatitude = loc['latitude'] ?? _deviceLatitude;
         _deviceLongitude = loc['longitude'] ?? _deviceLongitude;
         _deviceAccuracy = loc['accuracy'] ?? _deviceAccuracy;
+        _hasRealGpsFix = true;
         _hasLocationPermission = true;
         await _persistCoordinates(_deviceLatitude, _deviceLongitude);
 
@@ -210,23 +226,7 @@ class LocationRepository extends ChangeNotifier {
       debugPrint('Error refreshing live GPS coordinates: $e');
     }
 
-    // Fallback: Query fast IP-based geolocation when GPS is not yet locked or indoors
-    try {
-      final ipLoc = await _fetchIpLocation();
-      if (ipLoc != null) {
-        _deviceLatitude = ipLoc['latitude']!;
-        _deviceLongitude = ipLoc['longitude']!;
-        _deviceAccuracy = ipLoc['accuracy'] ?? 100.0;
-        await _persistCoordinates(_deviceLatitude, _deviceLongitude);
-
-        if (_isAutoGeofenceActive) {
-          await checkGeofencesAgainstCoordinates(_deviceLatitude, _deviceLongitude);
-        }
-        notifyListeners();
-        return ipLoc;
-      }
-    } catch (_) {}
-
+    // Return the cached high-precision coordinates rather than corrupting with inaccurate ISP data
     return {
       'latitude': _deviceLatitude,
       'longitude': _deviceLongitude,
@@ -242,20 +242,46 @@ class LocationRepository extends ChangeNotifier {
     } catch (_) {}
   }
 
-  Future<Map<String, double>?> _fetchIpLocation() async {
+  /// 100% Free Reverse Geocoding using OpenStreetMap Nominatim and Komoot Photon
+  /// Converts real GPS coordinates into exact street name, neighborhood, and city.
+  Future<String?> reverseGeocodeCoordinates(double lat, double lon) async {
+    // 1. Try Komoot Photon (Fast, free OpenStreetMap API)
     try {
-      final response = await http
-          .get(Uri.parse('http://ip-api.com/json'))
-          .timeout(const Duration(seconds: 4));
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        if (data['status'] == 'success') {
-          final lat = (data['lat'] as num).toDouble();
-          final lon = (data['lon'] as num).toDouble();
-          return {'latitude': lat, 'longitude': lon, 'accuracy': 500.0};
+      final photonUri = Uri.parse('https://photon.komoot.io/reverse?lat=$lat&lon=$lon');
+      final res = await http.get(photonUri).timeout(const Duration(seconds: 3));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        final features = data['features'] as List?;
+        if (features != null && features.isNotEmpty) {
+          final props = features.first['properties'] as Map<String, dynamic>?;
+          if (props != null) {
+            final name = props['name'] as String?;
+            final street = props['street'] as String?;
+            final city = props['city'] as String? ?? props['district'] as String?;
+            final country = props['country'] as String?;
+            final parts = [name, street, city, country].where((p) => p != null && p.isNotEmpty).toList();
+            if (parts.isNotEmpty) return parts.join(', ');
+          }
         }
       }
     } catch (_) {}
+
+    // 2. Fallback to OpenStreetMap Nominatim
+    try {
+      final nominatimUri = Uri.parse('https://nominatim.openstreetmap.org/reverse?lat=$lat&lon=$lon&format=json');
+      final res = await http.get(
+        nominatimUri,
+        headers: {'User-Agent': 'SilenceSync-App/1.0 (contact@silencesync.app)'},
+      ).timeout(const Duration(seconds: 3));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        final displayName = data['display_name'] as String?;
+        if (displayName != null && displayName.isNotEmpty) {
+          return displayName;
+        }
+      }
+    } catch (_) {}
+
     return null;
   }
 

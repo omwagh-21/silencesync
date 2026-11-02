@@ -278,61 +278,81 @@ class _AiTimetablePageState extends State<AiTimetablePage> {
 
     showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-        title: const Row(
-          children: [
-            Icon(Icons.auto_awesome_rounded, color: AppColors.primary, size: 24),
-            SizedBox(width: 10),
-            Text('Timetable Imported!'),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Successfully created $count automatic silence routines from your timetable.',
-              style: const TextStyle(color: Color(0xFF334155), fontSize: 13.5),
-            ),
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: const Color(0xFFEDFBF4),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFB5EAD0)),
+      builder: (ctx) {
+        final isDark = Theme.of(ctx).brightness == Brightness.dark;
+        return AlertDialog(
+          backgroundColor: isDark ? AppColors.darkCard : Colors.white,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+          title: Row(
+            children: [
+              const Icon(Icons.auto_awesome_rounded, color: AppColors.primary, size: 24),
+              const SizedBox(width: 10),
+              Text(
+                'Timetable Imported!',
+                style: TextStyle(
+                  color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
-              child: const Row(
-                children: [
-                  Icon(Icons.check_circle_rounded, color: Color(0xFF2E7D32), size: 18),
-                  SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'All routines registered with Android AlarmManager & background monitor!',
-                      style: TextStyle(color: Color(0xFF1E5B26), fontSize: 11.5, fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.primary,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            ),
-            onPressed: () {
-              Navigator.pop(ctx);
-              widget.onImportCompleted?.call();
-            },
-            child: const Text('View in Routines'),
+            ],
           ),
-        ],
-      ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Successfully created $count automatic silence routines from your timetable.',
+                style: TextStyle(
+                  color: isDark ? AppColors.darkTextSecondary : const Color(0xFF334155),
+                  fontSize: 13.5,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: isDark ? const Color(0xFF064E3B).withValues(alpha: 0.3) : const Color(0xFFEDFBF4),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: isDark ? const Color(0xFF047857) : const Color(0xFFB5EAD0),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.check_circle_rounded, color: Color(0xFF10B981), size: 18),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'All routines registered with Android AlarmManager & background monitor!',
+                        style: TextStyle(
+                          color: isDark ? const Color(0xFF6EE7B7) : const Color(0xFF1E5B26),
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+              onPressed: () {
+                Navigator.of(ctx).pop();
+                if (widget.onImportCompleted != null) {
+                  widget.onImportCompleted!();
+                }
+              },
+              child: const Text('View Routines'),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -455,7 +475,7 @@ class _AiTimetablePageState extends State<AiTimetablePage> {
                     child: const Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.auto_awesome_rounded, color: Color(0xFF70E1FF), size: 14),
+                        Icon(Icons.auto_awesome_rounded, color: AppColors.cyanAccent, size: 14),
                         SizedBox(width: 6),
                         Text(
                           'AI TIMETABLE PARSER',

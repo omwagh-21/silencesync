@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../core/services/activity_service.dart';
-import '../../../core/theme/app_colors.dart';
+import '../../../core/services/permission_guard.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../auth/data/auth_repository.dart';
 import '../../auth/presentation/forgot_password_dialog.dart';
@@ -82,9 +82,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       builder: (context, _) {
         return Scaffold(
           backgroundColor: isDark ? AppColors.darkBackground : AppColors.lightBackground,
-          body: IndexedStack(
-            index: _currentTabIndex,
-            children: [
+          body: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 860),
+              child: IndexedStack(
+                index: _currentTabIndex,
+                children: [
               _HomeDashboardTab(
                 repository: _repository,
                 authRepository: _authRepository,
@@ -112,14 +115,22 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 authRepository: _authRepository,
                 onNavigateToCalls: () => _navigateToTab(2),
               ),
-            ],
+                ],
+              ),
+            ),
           ),
           bottomNavigationBar: NavigationBar(
-            selectedIndex: _currentTabIndex,
-            onDestinationSelected: (idx) => setState(() => _currentTabIndex = idx),
+            selectedIndex: _currentTabIndex >= 4 ? 4 : _currentTabIndex,
+            onDestinationSelected: (idx) {
+              if (idx == 4) {
+                _showMoreMenu(context);
+              } else {
+                setState(() => _currentTabIndex = idx);
+              }
+            },
             backgroundColor: isDark ? AppColors.darkCard : Colors.white,
             indicatorColor: AppColors.primary.withValues(alpha: isDark ? 0.28 : 0.14),
-            elevation: 3,
+            elevation: 1,
             destinations: const [
               NavigationDestination(
                 icon: Icon(Icons.home_outlined),
@@ -139,22 +150,66 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               NavigationDestination(
                 icon: Icon(Icons.auto_awesome_outlined),
                 selectedIcon: Icon(Icons.auto_awesome_rounded, color: AppColors.primary),
-                label: 'AI Chat',
+                label: 'Assistant',
               ),
               NavigationDestination(
-                icon: Icon(Icons.history_rounded),
-                selectedIcon: Icon(Icons.manage_history_rounded, color: AppColors.primary),
-                label: 'Activity',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.person_outline_rounded),
-                selectedIcon: Icon(Icons.person_rounded, color: AppColors.primary),
-                label: 'Profile',
+                icon: Icon(Icons.more_horiz_rounded),
+                selectedIcon: Icon(Icons.more_horiz_rounded, color: AppColors.primary),
+                label: 'More',
               ),
             ],
           ),
         );
       },
+    );
+  }
+
+  void _showMoreMenu(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) => Container(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+        decoration: BoxDecoration(
+          color: isDark ? AppColors.darkCard : Colors.white,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 36,
+              height: 4,
+              decoration: BoxDecoration(
+                color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+                borderRadius: BorderRadius.circular(4),
+              ),
+            ),
+            const SizedBox(height: 16),
+            ListTile(
+              leading: const Icon(Icons.history_rounded, color: AppColors.primary),
+              title: const Text('Activity history'),
+              subtitle: const Text('Review recent sound changes'),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () {
+                Navigator.pop(sheetContext);
+                setState(() => _currentTabIndex = 4);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.person_outline_rounded, color: AppColors.primary),
+              title: const Text('Profile & settings'),
+              subtitle: const Text('Account, appearance and preferences'),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () {
+                Navigator.pop(sheetContext);
+                setState(() => _currentTabIndex = 5);
+              },
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -234,13 +289,16 @@ class _HomeDashboardTab extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        Text(
-                          'SilentSync',
-                          style: TextStyle(
-                            color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
-                            fontSize: 18,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.3,
+                        Flexible(
+                          child: Text(
+                            'Smart Phone Silencer',
+                            style: TextStyle(
+                              color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                              fontSize: 17,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.3,
+                            ),
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
                         const SizedBox(width: 6),
@@ -255,7 +313,7 @@ class _HomeDashboardTab extends StatelessWidget {
                       ],
                     ),
                     Text(
-                      'Silence That Understands Your Schedule.',
+                      'Silence That Understands Your Schedule',
                       style: TextStyle(
                         color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
                         fontSize: 11,
@@ -387,8 +445,19 @@ class _HomeDashboardTab extends StatelessWidget {
           SoundModeToggleGroup(
             currentMode: repository.nativeState.ringerMode,
             isDndGranted: repository.isDndGranted,
-            onSelectNormalMode: () => repository.restoreSoundNow(),
-            onSelectSilenceMode: (mode) => repository.testSilenceMode(mode),
+            onSelectNormalMode: () async {
+              if (!repository.isDndGranted) {
+                await repository.requestDndAccess();
+              }
+              await repository.restoreSoundNow();
+            },
+            onSelectSilenceMode: (mode) async {
+              if (!repository.isDndGranted) {
+                await repository.requestDndAccess();
+              } else {
+                await repository.testSilenceMode(mode);
+              }
+            },
             onRequestDnd: () => repository.requestDndAccess(),
           ),
           const SizedBox(height: 18),
@@ -460,12 +529,15 @@ class _HomeDashboardTab extends StatelessWidget {
                               ),
                             ),
                             const SizedBox(width: 6),
-                            Text(
-                              'Emergency Call Ringing',
-                              style: TextStyle(
-                                color: isDark ? AppColors.darkTextPrimary : const Color(0xFF9F1239),
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
+                            Flexible(
+                              child: Text(
+                                'Emergency Call Ringing',
+                                style: TextStyle(
+                                  color: isDark ? AppColors.darkTextPrimary : const Color(0xFF9F1239),
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                                overflow: TextOverflow.ellipsis,
                               ),
                             ),
                           ],
@@ -492,10 +564,11 @@ class _HomeDashboardTab extends StatelessWidget {
           const SizedBox(height: 16),
 
           // Summary Cards: Schedules, Saved Locations, Upcoming Meetings
-          Row(
-            children: [
-              Expanded(
-                child: _SummaryCard(
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final cardWidth = (constraints.maxWidth - 10) / 2;
+              final cards = [
+                _SummaryCard(
                   title: 'Schedules',
                   count: '${schedules.where((s) => s.isEnabled).length} Active',
                   subtitle: '${schedules.length} routines',
@@ -503,10 +576,7 @@ class _HomeDashboardTab extends StatelessWidget {
                   accentColor: AppColors.primary,
                   onTap: () => onNavigateToSchedules(0),
                 ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _SummaryCard(
+                _SummaryCard(
                   title: 'Locations',
                   count: '${locations.where((l) => l.isEnabled).length} Zones',
                   subtitle: '${locations.length} geofences',
@@ -514,10 +584,7 @@ class _HomeDashboardTab extends StatelessWidget {
                   accentColor: AppColors.accentGreen,
                   onTap: () => onNavigateToSchedules(2),
                 ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _SummaryCard(
+                _SummaryCard(
                   title: 'Meetings',
                   count: 'Auto-Sync',
                   subtitle: 'Calendar active',
@@ -525,8 +592,26 @@ class _HomeDashboardTab extends StatelessWidget {
                   accentColor: AppColors.violetAccent,
                   onTap: () => onNavigateToSchedules(1),
                 ),
-              ),
-            ],
+              ];
+              if (constraints.maxWidth < 410) {
+                return Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: cards.map((card) => SizedBox(
+                    width: cardWidth,
+                    child: card,
+                  )).toList(),
+                );
+              }
+              return Row(
+                children: [
+                  for (var i = 0; i < cards.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 10),
+                    Expanded(child: cards[i]),
+                  ],
+                ],
+              );
+            },
           ),
           const SizedBox(height: 20),
 
@@ -597,7 +682,13 @@ class _HomeDashboardTab extends StatelessWidget {
                 padding: const EdgeInsets.only(bottom: 10),
                 child: _RoutineTile(
                   schedule: schedule,
-                  onToggle: (val) => repository.toggleSchedule(schedule.id, val),
+                  onToggle: (val) async {
+                    if (val && schedule.mode != SilenceMode.normal && schedule.mode != SilenceMode.vibrate) {
+                      final ok = await PermissionGuard.checkAndPromptDnd(context, routineTitle: schedule.title);
+                      if (!ok) return;
+                    }
+                    repository.toggleSchedule(schedule.id, val);
+                  },
                 ),
               ),
           const SizedBox(height: 18),
@@ -642,11 +733,13 @@ class _HomeDashboardTab extends StatelessWidget {
                 children: [
                   Icon(Icons.history_rounded, color: AppColors.primary.withValues(alpha: 0.5)),
                   const SizedBox(width: 12),
-                  Text(
-                    'No sound changes recorded yet today.',
-                    style: TextStyle(
-                      color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
-                      fontSize: 13,
+                  Expanded(
+                    child: Text(
+                      'No sound changes recorded yet today.',
+                      style: TextStyle(
+                        color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                        fontSize: 13,
+                      ),
                     ),
                   ),
                 ],
@@ -961,7 +1054,7 @@ class _AiAssistantQuickCard extends StatelessWidget {
                           Row(
                             children: [
                               Text(
-                                'SilentSync AI Assistant',
+                                'Smart AI Assistant',
                                 style: TextStyle(
                                   color: isDark ? Colors.white : const Color(0xFF1E1B4B),
                                   fontSize: 15,
@@ -1093,7 +1186,7 @@ class _SummaryCard extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(18),
         child: Container(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(18),
             border: Border.all(
@@ -1111,20 +1204,20 @@ class _SummaryCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
-                width: 34,
-                height: 34,
+                width: 36,
+                height: 36,
                 decoration: BoxDecoration(
                   color: accentColor.withValues(alpha: isDark ? 0.25 : 0.12),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Icon(icon, color: accentColor, size: 18),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               Text(
                 title,
                 style: TextStyle(
                   color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
-                  fontSize: 13,
+                  fontSize: 14,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -1133,7 +1226,7 @@ class _SummaryCard extends StatelessWidget {
                 count,
                 style: TextStyle(
                   color: accentColor,
-                  fontSize: 11,
+                  fontSize: 12,
                   fontWeight: FontWeight.w800,
                 ),
               ),
@@ -1142,7 +1235,7 @@ class _SummaryCard extends StatelessWidget {
                 subtitle,
                 style: TextStyle(
                   color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
-                  fontSize: 9.5,
+                  fontSize: 11,
                 ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -1775,7 +1868,7 @@ class _ProfileAndSettingsTab extends StatelessWidget {
           ),
         ),
         content: Text(
-          'Are you sure you want to sign out of SilentSync? Your routines will remain saved on this device.',
+          'Are you sure you want to sign out of Smart Phone Silencer? Your routines will remain saved on this device.',
           style: TextStyle(
             color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
             fontSize: 13.5,
@@ -2000,65 +2093,76 @@ class _ProfileAndSettingsTab extends StatelessWidget {
                   color: isDark ? AppColors.darkBorder : const Color(0xFFF0F3F9),
                 ),
                 const SizedBox(height: 12),
-                Row(
-                  children: [
-                    if (user?.isAnonymous ?? true) ...[
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: AppColors.primary,
-                            side: BorderSide(
-                              color: isDark ? AppColors.darkBorder : const Color(0xFFD3DDF8),
-                            ),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                            padding: const EdgeInsets.symmetric(vertical: 10),
-                          ),
-                          onPressed: () {
-                            Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => const LoginScreen(),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final isNarrow = constraints.maxWidth < 340;
+                    final signUpOrResetBtn = (user?.isAnonymous ?? true)
+                        ? OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: AppColors.primary,
+                              side: BorderSide(
+                                color: isDark ? AppColors.darkBorder : const Color(0xFFD3DDF8),
                               ),
-                            );
-                          },
-                          icon: const Icon(Icons.person_add_rounded, size: 16),
-                          label: const Text('Sign Up', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                    ] else ...[
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: AppColors.primary,
-                            side: BorderSide(
-                              color: isDark ? AppColors.darkBorder : const Color(0xFFD3DDF8),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
                             ),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                            padding: const EdgeInsets.symmetric(vertical: 10),
-                          ),
-                          onPressed: () => ForgotPasswordDialog.show(context, authRepository),
-                          icon: const Icon(Icons.lock_reset_rounded, size: 16),
-                          label: const Text('Reset Password', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                            onPressed: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => const LoginScreen(),
+                                ),
+                              );
+                            },
+                            icon: const Icon(Icons.person_add_rounded, size: 16),
+                            label: const Text('Sign Up', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700), overflow: TextOverflow.ellipsis),
+                          )
+                        : OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: AppColors.primary,
+                              side: BorderSide(
+                                color: isDark ? AppColors.darkBorder : const Color(0xFFD3DDF8),
+                              ),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+                            ),
+                            onPressed: () => ForgotPasswordDialog.show(context, authRepository),
+                            icon: const Icon(Icons.lock_reset_rounded, size: 16),
+                            label: const Text('Reset Password', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700), overflow: TextOverflow.ellipsis),
+                          );
+
+                    final signOutBtn = OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFFEF4444),
+                        side: BorderSide(
+                          color: isDark ? const Color(0x44EF4444) : const Color(0xFFFFCDD2),
                         ),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
                       ),
-                      const SizedBox(width: 8),
-                    ],
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: const Color(0xFFEF4444),
-                          side: BorderSide(
-                            color: isDark ? const Color(0x44EF4444) : const Color(0xFFFFCDD2),
-                          ),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                          padding: const EdgeInsets.symmetric(vertical: 10),
-                        ),
-                        onPressed: () => _handleSignOut(context),
-                        icon: const Icon(Icons.logout_rounded, size: 16),
-                        label: const Text('Sign Out', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                      ),
-                    ),
-                  ],
+                      onPressed: () => _handleSignOut(context),
+                      icon: const Icon(Icons.logout_rounded, size: 16),
+                      label: const Text('Sign Out', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700), overflow: TextOverflow.ellipsis),
+                    );
+
+                    if (isNarrow) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          signUpOrResetBtn,
+                          const SizedBox(height: 8),
+                          signOutBtn,
+                        ],
+                      );
+                    }
+
+                    return Row(
+                      children: [
+                        Expanded(child: signUpOrResetBtn),
+                        const SizedBox(width: 8),
+                        Expanded(child: signOutBtn),
+                      ],
+                    );
+                  },
                 ),
               ],
             ),
@@ -2310,7 +2414,7 @@ class _ProfileAndSettingsTab extends StatelessWidget {
           // App Footer
           Center(
             child: Text(
-              'SilentSync v2.0 · Final Year Engineering Project\nSilence That Understands Your Schedule.',
+              'Smart Phone Silencer · Production Edition\nSilence That Understands Your Schedule.',
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,

@@ -3,6 +3,7 @@ import '../../../time_rules/domain/models/time_schedule.dart';
 
 enum RuleSource {
   emergencyCall,
+  flipToSilence,
   manualOverride,
   meeting,
   geofence,
@@ -14,6 +15,7 @@ extension RuleSourceExtension on RuleSource {
     switch (this) {
       case RuleSource.emergencyCall:
         return 1;
+      case RuleSource.flipToSilence:
       case RuleSource.manualOverride:
         return 2;
       case RuleSource.meeting:
@@ -29,6 +31,8 @@ extension RuleSourceExtension on RuleSource {
     switch (this) {
       case RuleSource.emergencyCall:
         return 'Emergency / VIP Call';
+      case RuleSource.flipToSilence:
+        return 'Flip to Silence (Face Down)';
       case RuleSource.manualOverride:
         return 'Manual Override';
       case RuleSource.meeting:
@@ -44,6 +48,8 @@ extension RuleSourceExtension on RuleSource {
     switch (this) {
       case RuleSource.emergencyCall:
         return Icons.phone_in_talk_rounded;
+      case RuleSource.flipToSilence:
+        return Icons.screen_rotation_rounded;
       case RuleSource.manualOverride:
         return Icons.touch_app_rounded;
       case RuleSource.meeting:
@@ -59,6 +65,8 @@ extension RuleSourceExtension on RuleSource {
     switch (this) {
       case RuleSource.emergencyCall:
         return const Color(0xFFE11D48); // Rose / Red
+      case RuleSource.flipToSilence:
+        return const Color(0xFF0284C7); // Sky Blue
       case RuleSource.manualOverride:
         return const Color(0xFF2563EB); // Blue
       case RuleSource.meeting:

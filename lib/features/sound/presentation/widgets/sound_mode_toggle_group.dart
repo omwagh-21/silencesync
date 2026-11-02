@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../time_rules/domain/models/time_schedule.dart';
 
@@ -126,7 +127,7 @@ class SoundModeToggleGroup extends StatelessWidget {
                   icon: Icons.notifications_active_rounded,
                   isSelected: isNormal,
                   activeColor: AppColors.soundNormal,
-                  activeGradient: const [Color(0xFF4F46E5), Color(0xFF4338CA)],
+                  activeGradient: const [Color(0xFF22C55E), Color(0xFF16A34A)],
                   onTap: onSelectNormalMode,
                 ),
               ),
@@ -138,7 +139,7 @@ class SoundModeToggleGroup extends StatelessWidget {
                   icon: Icons.vibration_rounded,
                   isSelected: isVibrate,
                   activeColor: AppColors.soundVibrate,
-                  activeGradient: const [Color(0xFF8B5CF6), Color(0xFF6D28D9)],
+                  activeGradient: const [Color(0xFF38BDF8), Color(0xFF0284C7)],
                   onTap: () => onSelectSilenceMode(SilenceMode.vibrate),
                 ),
               ),
@@ -150,7 +151,7 @@ class SoundModeToggleGroup extends StatelessWidget {
                   icon: Icons.volume_off_rounded,
                   isSelected: isSilent,
                   activeColor: AppColors.soundSilent,
-                  activeGradient: const [Color(0xFFEF4444), Color(0xFFB91C1C)],
+                  activeGradient: const [Color(0xFF7865F7), Color(0xFF5B45E0)],
                   onTap: () {
                     if (!isDndGranted) {
                       onRequestDnd();
@@ -191,53 +192,57 @@ class _LargeSoundOptionButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    return AnimatedScale(
-      scale: isSelected ? 1.03 : 1.0,
-      duration: const Duration(milliseconds: 240),
-      curve: Curves.easeOutBack,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
-        decoration: BoxDecoration(
-          gradient: isSelected
-              ? LinearGradient(
-                  colors: activeGradient,
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                )
-              : null,
-          color: isSelected
-              ? null
-              : (isDark ? AppColors.darkInputFill : const Color(0xFFF8FAFC)),
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(
+    return RepaintBoundary(
+      child: AnimatedScale(
+        scale: isSelected ? 1.03 : 1.0,
+        duration: const Duration(milliseconds: 240),
+        curve: Curves.easeOutBack,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          decoration: BoxDecoration(
+            gradient: isSelected
+                ? LinearGradient(
+                    colors: activeGradient,
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  )
+                : null,
             color: isSelected
-                ? Colors.transparent
-                : (isDark ? AppColors.darkBorder : AppColors.lightBorder),
-            width: 1.5,
-          ),
-          boxShadow: isSelected
-              ? [
-                  BoxShadow(
-                    color: activeColor.withValues(alpha: 0.35),
-                    blurRadius: 14,
-                    offset: const Offset(0, 5),
-                  ),
-                ]
-              : const [
-                  BoxShadow(
-                    color: Color(0x04000000),
-                    blurRadius: 4,
-                    offset: Offset(0, 2),
-                  ),
-                ],
-        ),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
+                ? null
+                : (isDark ? AppColors.darkInputFill : const Color(0xFFF8FAFC)),
             borderRadius: BorderRadius.circular(18),
-            onTap: onTap,
-            child: Padding(
+            border: Border.all(
+              color: isSelected
+                  ? Colors.transparent
+                  : (isDark ? AppColors.darkBorder : AppColors.lightBorder),
+              width: 1.5,
+            ),
+            boxShadow: isSelected
+                ? [
+                    BoxShadow(
+                      color: activeColor.withValues(alpha: 0.35),
+                      blurRadius: 14,
+                      offset: const Offset(0, 5),
+                    ),
+                  ]
+                : const [
+                    BoxShadow(
+                      color: Color(0x04000000),
+                      blurRadius: 4,
+                      offset: Offset(0, 2),
+                    ),
+                  ],
+          ),
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(18),
+              onTap: () {
+                HapticFeedback.selectionClick();
+                onTap();
+              },
+              child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 8),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -308,6 +313,7 @@ class _LargeSoundOptionButton extends StatelessWidget {
         ),
       ),
     ),
-  );
+  ),
+);
 }
 }

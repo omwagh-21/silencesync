@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../../../../core/services/permission_guard.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/spacing.dart';
 import '../../domain/models/time_schedule.dart';
 
 class ScheduleCard extends StatelessWidget {
@@ -26,28 +29,34 @@ class ScheduleCard extends StatelessWidget {
     final isActive = schedule.isCurrentlyActive();
     final accentColor = schedule.accentColor;
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 14),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.darkCard : Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: isActive
-            ? Border.all(color: accentColor.withValues(alpha: 0.6), width: 1.5)
-            : Border.all(color: isDark ? AppColors.darkBorder : AppColors.lightBorder),
-        boxShadow: [
-          BoxShadow(
-            color: isActive
-                ? accentColor.withValues(alpha: 0.12)
-                : (isDark ? const Color(0x1F000000) : const Color(0x0617213A)),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(20),
+    return RepaintBoundary(
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+        margin: const EdgeInsets.only(bottom: 14),
+        decoration: BoxDecoration(
+          color: isDark ? AppColors.darkCard : Colors.white,
+          borderRadius: BorderRadius.circular(Spacing.radiusLg),
+          border: isActive
+              ? Border.all(color: AppColors.primary.withValues(alpha: 0.8), width: 1.5)
+              : Border.all(
+                  color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+                  width: 1,
+                ),
+          boxShadow: [
+            BoxShadow(
+              color: isActive
+                  ? AppColors.primary.withValues(alpha: isDark ? 0.22 : 0.12)
+                  : (isDark ? const Color(0x30000000) : const Color(0x0A0B1020)),
+              blurRadius: isActive ? 18 : 12,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(Spacing.radiusLg),
           onTap: onEdit,
           child: Padding(
             padding: const EdgeInsets.all(18),
@@ -60,8 +69,12 @@ class ScheduleCard extends StatelessWidget {
                       width: 44,
                       height: 44,
                       decoration: BoxDecoration(
-                        color: accentColor.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(14),
+                        color: accentColor.withValues(alpha: isDark ? 0.20 : 0.12),
+                        borderRadius: BorderRadius.circular(Spacing.radiusMd),
+                        border: Border.all(
+                          color: accentColor.withValues(alpha: 0.3),
+                          width: 1,
+                        ),
                       ),
                       child: Icon(schedule.iconData, color: accentColor, size: 22),
                     ),
@@ -79,8 +92,9 @@ class ScheduleCard extends StatelessWidget {
                                     color: schedule.isEnabled
                                         ? (isDark ? AppColors.darkTextPrimary : AppColors.textPrimary)
                                         : (isDark ? AppColors.darkTextMuted : AppColors.textSecondary),
-                                    fontSize: 16.5,
+                                    fontSize: 16,
                                     fontWeight: FontWeight.w700,
+                                    letterSpacing: -0.2,
                                   ),
                                   overflow: TextOverflow.ellipsis,
                                 ),
@@ -90,19 +104,27 @@ class ScheduleCard extends StatelessWidget {
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                   decoration: BoxDecoration(
-                                    color: AppColors.greenLight,
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(color: AppColors.accentGreen, width: 1),
+                                    color: isDark
+                                        ? AppColors.success.withValues(alpha: 0.18)
+                                        : AppColors.greenLight,
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                      color: isDark ? AppColors.success : AppColors.accentGreen,
+                                      width: 1,
+                                    ),
                                   ),
-                                  child: const Row(
+                                  child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      CircleAvatar(radius: 3, backgroundColor: AppColors.greenDark),
-                                      SizedBox(width: 4),
+                                      CircleAvatar(
+                                        radius: 3,
+                                        backgroundColor: isDark ? AppColors.success : AppColors.greenDark,
+                                      ),
+                                      const SizedBox(width: 4),
                                       Text(
                                         'ACTIVE',
                                         style: TextStyle(
-                                          color: AppColors.greenDark,
+                                          color: isDark ? AppColors.success : AppColors.greenDark,
                                           fontSize: 9.5,
                                           fontWeight: FontWeight.w800,
                                           letterSpacing: 0.5,
@@ -118,7 +140,9 @@ class ScheduleCard extends StatelessWidget {
                           Text(
                             schedule.statusSummary,
                             style: TextStyle(
-                              color: isActive ? accentColor : (isDark ? AppColors.darkTextSecondary : AppColors.textSecondary),
+                              color: isActive
+                                  ? (isDark ? AppColors.cyanAccent : AppColors.primary)
+                                  : (isDark ? AppColors.darkTextSecondary : AppColors.textSecondary),
                               fontSize: 12,
                               fontWeight: isActive ? FontWeight.w600 : FontWeight.normal,
                             ),
@@ -128,7 +152,14 @@ class ScheduleCard extends StatelessWidget {
                     ),
                     Switch.adaptive(
                       value: schedule.isEnabled,
-                      onChanged: onToggle,
+                      onChanged: (val) async {
+                        HapticFeedback.lightImpact();
+                        if (val && schedule.mode != SilenceMode.normal && schedule.mode != SilenceMode.vibrate) {
+                          final ok = await PermissionGuard.checkAndPromptDnd(context, routineTitle: schedule.title);
+                          if (!ok) return;
+                        }
+                        onToggle(val);
+                      },
                       activeTrackColor: AppColors.primary,
                     ),
                   ],
@@ -138,51 +169,66 @@ class ScheduleCard extends StatelessWidget {
                 const SizedBox(height: 12),
                 Row(
                   children: [
-                    Text(
-                      schedule.formattedTimeRange,
-                      style: TextStyle(
-                        color: schedule.isEnabled
-                            ? (isDark ? AppColors.darkTextPrimary : AppColors.textPrimary)
-                            : (isDark ? AppColors.darkTextMuted : AppColors.textSecondary),
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
+                    Expanded(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              schedule.formattedTimeRange,
+                              style: TextStyle(
+                                color: schedule.isEnabled
+                                    ? (isDark ? AppColors.darkTextPrimary : AppColors.textPrimary)
+                                    : (isDark ? AppColors.darkTextMuted : AppColors.textSecondary),
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -0.2,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          if (schedule.crossesMidnight) ...[
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: AppColors.primary.withValues(alpha: 0.15),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: const Text(
+                                '+1 day',
+                                style: TextStyle(
+                                  color: AppColors.primaryLight,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                     ),
-                    if (schedule.crossesMidnight) ...[
-                      const SizedBox(width: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: AppColors.violetAccent.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: const Text(
-                          '+1 day',
-                          style: TextStyle(
-                            color: AppColors.violetAccent,
-                            fontSize: 10,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ],
-                    const Spacer(),
+                    const SizedBox(width: 8),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                       decoration: BoxDecoration(
-                        color: AppColors.primary.withValues(alpha: 0.1),
+                        color: accentColor.withValues(alpha: isDark ? 0.18 : 0.10),
                         borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: accentColor.withValues(alpha: 0.25),
+                          width: 1,
+                        ),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(schedule.mode.icon, size: 14, color: AppColors.primary),
-                          const SizedBox(width: 5),
+                          Icon(schedule.mode.icon, size: 13, color: accentColor),
+                          const SizedBox(width: 4),
                           Text(
                             schedule.mode.label,
-                            style: const TextStyle(
-                              color: AppColors.primary,
-                              fontSize: 11.5,
+                            style: TextStyle(
+                              color: accentColor,
+                              fontSize: 11,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
@@ -266,8 +312,9 @@ class ScheduleCard extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
+    ),
+  );
+}
 }
 
 class _DaySelectorPills extends StatelessWidget {
@@ -297,18 +344,23 @@ class _DaySelectorPills extends StatelessWidget {
       children: days.map((entry) {
         final isSelected = repeatDays.contains(entry.$1);
         final color = isSelected
-            ? (isEnabled ? AppColors.primary : const Color(0xFF9EA8BE))
-            : (isDark ? AppColors.darkInputFill : const Color(0xFFEEF2F9));
-        final textColor = isSelected ? Colors.white : (isDark ? AppColors.darkTextMuted : const Color(0xFF9AA4BA));
+            ? (isEnabled ? AppColors.primary : const Color(0xFF6B7A99))
+            : (isDark ? AppColors.darkCardElevated : const Color(0xFFEDF1FA));
+        final textColor = isSelected
+            ? Colors.white
+            : (isDark ? AppColors.darkTextMuted : const Color(0xFF94A3B8));
 
         return Container(
-          width: 26,
-          height: 26,
+          width: 27,
+          height: 27,
           margin: const EdgeInsets.only(right: 6),
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: color,
             shape: BoxShape.circle,
+            border: isSelected && isEnabled
+                ? Border.all(color: AppColors.primaryLight.withValues(alpha: 0.5), width: 1)
+                : null,
           ),
           child: Text(
             entry.$2,

@@ -80,6 +80,7 @@ class SilenceSyncForegroundService : Service() {
         createNotificationChannel()
         startAsForeground()
         registerTimeTickReceiver()
+        FlipToSilenceManager.getInstance().startListening(applicationContext)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -235,6 +236,7 @@ class SilenceSyncForegroundService : Service() {
         super.onDestroy()
         Log.d(TAG, "SilenceSyncForegroundService onDestroy")
         isRunning = false
+        FlipToSilenceManager.getInstance().stopListening()
         unregisterTimeTickReceiver()
     }
 }

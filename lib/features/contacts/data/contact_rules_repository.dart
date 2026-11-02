@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/services/activity_service.dart';
+import '../../../core/services/sound_scheduler_service.dart';
 import '../../calls/data/emergency_calls_repository.dart';
 import '../../time_rules/domain/models/time_schedule.dart';
 import '../domain/models/contact_rule.dart';
@@ -13,10 +14,15 @@ class ContactRulesRepository extends ChangeNotifier {
   ContactRulesRepository._internal();
 
   final ActivityService _activityService = ActivityService();
+  final SoundSchedulerService _soundService = SoundSchedulerService();
   List<ContactRule> _rules = [];
   bool _isInitialized = false;
 
   List<ContactRule> get rules => List.unmodifiable(_rules);
+
+  Future<bool> isContactsPermissionGranted() => _soundService.isContactsPermissionGranted();
+  Future<bool> requestContactsPermission() => _soundService.requestContactsPermission();
+  Future<Map<String, String>?> pickContactFromDevice() => _soundService.pickContactFromDevice();
 
   Future<void> initialize() async {
     if (_isInitialized) return;

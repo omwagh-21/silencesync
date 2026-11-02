@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../calls/presentation/emergency_calls_page.dart';
 import '../../contacts/presentation/contacts_page.dart';
@@ -15,11 +16,13 @@ import 'widgets/schedule_card.dart';
 class SchedulesPage extends StatefulWidget {
   final ScheduleRepository repository;
   final int initialTabIndex;
+  final bool isGuest;
 
   const SchedulesPage({
     super.key,
     required this.repository,
     this.initialTabIndex = 0,
+    this.isGuest = false,
   });
 
   @override
@@ -28,6 +31,18 @@ class SchedulesPage extends StatefulWidget {
 
 class _SchedulesPageState extends State<SchedulesPage> {
   late int _activeTab;
+
+  void _selectTab(int index) {
+    if (widget.isGuest && (index == 2 || index == 3)) {
+      showDialog<void>(context: context, builder: (context) => AlertDialog(
+        title: const Text('Sign in required'),
+        content: const Text('Sign in for free to use Calls and Geofences.'),
+        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('OK'))],
+      ));
+      return;
+    }
+    setState(() => _activeTab = index);
+  }
 
   @override
   void initState() {
@@ -141,7 +156,7 @@ class _SchedulesPageState extends State<SchedulesPage> {
                         icon: Icons.calendar_month_rounded,
                         isSelected: _activeTab == 1,
                         accentColor: AppColors.violetAccent,
-                        onTap: () => setState(() => _activeTab = 1),
+                        onTap: () => _selectTab(1),
                       ),
                       const SizedBox(width: 8),
                       _CategoryTab(
@@ -149,7 +164,7 @@ class _SchedulesPageState extends State<SchedulesPage> {
                         icon: Icons.location_on_rounded,
                         isSelected: _activeTab == 2,
                         accentColor: AppColors.accentGreen,
-                        onTap: () => setState(() => _activeTab = 2),
+                        onTap: () => _selectTab(2),
                       ),
                       const SizedBox(width: 8),
                       _CategoryTab(
@@ -193,67 +208,91 @@ class _SchedulesPageState extends State<SchedulesPage> {
                   child: IndexedStack(
                     index: _activeTab,
                     children: [
-                      // Tab 0: Time Routines
-                      ListView(
-                        padding: const EdgeInsets.fromLTRB(22, 10, 22, 100),
-                        children: [
-                          BackgroundSetupBanner(repository: widget.repository),
-                          _ActiveStatusHeaderCard(
-                            activeSchedule: activeSchedule,
-                            nativeRingerMode: widget.repository.nativeState.ringerMode,
-                            onRestoreSound: () => widget.repository.restoreSoundNow(),
-                          ),
-                          const SizedBox(height: 16),
+                      // Tab 0: Time Routines (Optimized Lazy Sliver Rendering)
+                      CustomScrollView(
+                        physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+                        slivers: [
+                          SliverPadding(
+                            padding: const EdgeInsets.fromLTRB(22, 10, 22, 0),
+                            sliver: SliverToBoxAdapter(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  BackgroundSetupBanner(repository: widget.repository),
+                                  _ActiveStatusHeaderCard(
+                                    activeSchedule: activeSchedule,
+                                    nativeRingerMode: widget.repository.nativeState.ringerMode,
+                                    onRestoreSound: () => widget.repository.restoreSoundNow(),
+                                  ),
+                                  const SizedBox(height: 16),
 
-                          // AI Timetable Ingestion Quick Banner
-                          _AiTimetableQuickBanner(
-                            onTap: () => setState(() => _activeTab = 6),
-                          ),
-                          const SizedBox(height: 20),
+                                  // AI Timetable Ingestion Quick Banner
+                                  _AiTimetableQuickBanner(
+                                    onTap: () => setState(() => _activeTab = 6),
+                                  ),
+                                  const SizedBox(height: 20),
 
-                          Row(
-                            children: [
-                              Text(
-                                'Your routines',
-                                style: TextStyle(
-                                  color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w700,
-                                ),
+                                  Row(
+                                    children: [
+                                      Text(
+                                        'Your routines',
+                                        style: TextStyle(
+                                          color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                                          fontSize: 18,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      const Spacer(),
+                                      Text(
+                                        '${schedules.where((s) => s.isEnabled).length} active',
+                                        style: TextStyle(
+                                          color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 12),
+                                ],
                               ),
-                              const Spacer(),
-                              Text(
-                                '${schedules.where((s) => s.isEnabled).length} active',
-                                style: TextStyle(
-                                  color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
+                            ),
                           ),
-                          const SizedBox(height: 12),
                           if (schedules.isEmpty)
-                            _EmptySchedulesView(
-                              onCreate: () => ScheduleEditSheet.show(
-                                context,
-                                onSave: (newSchedule) => widget.repository.addSchedule(newSchedule),
+                            SliverPadding(
+                              padding: const EdgeInsets.fromLTRB(22, 0, 22, 100),
+                              sliver: SliverToBoxAdapter(
+                                child: _EmptySchedulesView(
+                                  onCreate: () => ScheduleEditSheet.show(
+                                    context,
+                                    onSave: (newSchedule) => widget.repository.addSchedule(newSchedule),
+                                  ),
+                                ),
                               ),
                             )
                           else
-                            for (final schedule in schedules)
-                              ScheduleCard(
-                                schedule: schedule,
-                                onToggle: (enabled) => widget.repository.toggleSchedule(schedule.id, enabled),
-                                onEdit: () => ScheduleEditSheet.show(
-                                  context,
-                                  existingSchedule: schedule,
-                                  onSave: (updated) => widget.repository.updateSchedule(updated),
-                                ),
-                                onDelete: () => _confirmDeleteSchedule(context, schedule),
-                                onDuplicate: () => widget.repository.duplicateSchedule(schedule.id),
-                                onTestNow: () => _showTestSilenceModal(context, widget.repository, schedule),
+                            SliverPadding(
+                              padding: const EdgeInsets.fromLTRB(22, 0, 22, 100),
+                              sliver: SliverList.builder(
+                                itemCount: schedules.length,
+                                itemBuilder: (context, index) {
+                                  final schedule = schedules[index];
+                                  return ScheduleCard(
+                                    key: ValueKey(schedule.id),
+                                    schedule: schedule,
+                                    onToggle: (enabled) => widget.repository.toggleSchedule(schedule.id, enabled),
+                                    onEdit: () => ScheduleEditSheet.show(
+                                      context,
+                                      existingSchedule: schedule,
+                                      onSave: (updated) => widget.repository.updateSchedule(updated),
+                                    ),
+                                    onDelete: () => _confirmDeleteSchedule(context, schedule),
+                                    onDuplicate: () => widget.repository.duplicateSchedule(schedule.id),
+                                    onTestNow: () => _showTestSilenceModal(context, widget.repository, schedule),
+                                  );
+                                },
                               ),
+                            ),
                         ],
                       ),
 
@@ -261,12 +300,16 @@ class _SchedulesPageState extends State<SchedulesPage> {
                       const MeetingsPage(),
 
                       // Tab 2: Geofencing Locations
-                      GeofencesPage(
-                        isActiveTab: _activeTab == 2,
-                      ),
+                      widget.isGuest
+                          ? const _SignInRequiredFeature(feature: 'Geofences')
+                          : GeofencesPage(
+                              isActiveTab: _activeTab == 2,
+                            ),
 
                       // Tab 3: Emergency & Repeat Calls
-                      const EmergencyCallsPage(),
+                      widget.isGuest
+                          ? const _SignInRequiredFeature(feature: 'Calls')
+                          : const EmergencyCallsPage(),
 
                       // Tab 4: Custom Contact Rules
                       const ContactsPage(),
@@ -423,6 +466,45 @@ class _SchedulesPageState extends State<SchedulesPage> {
   }
 }
 
+class _SignInRequiredFeature extends StatelessWidget {
+  final String feature;
+
+  const _SignInRequiredFeature({required this.feature});
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.lock_outline_rounded, color: AppColors.primary, size: 44),
+            const SizedBox(height: 14),
+            Text(
+              'Sign in to use $feature',
+              style: TextStyle(
+                color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                fontSize: 19,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Sign in for free to unlock this feature.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _CategoryTab extends StatelessWidget {
   final String label;
   final IconData icon;
@@ -472,7 +554,10 @@ class _CategoryTab extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           borderRadius: BorderRadius.circular(14),
-          onTap: onTap,
+          onTap: () {
+            HapticFeedback.selectionClick();
+            onTap();
+          },
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
             child: Row(
@@ -746,7 +831,10 @@ class _AiTimetableQuickBanner extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           borderRadius: BorderRadius.circular(20),
-          onTap: onTap,
+          onTap: () {
+            HapticFeedback.selectionClick();
+            onTap();
+          },
           child: Padding(
             padding: const EdgeInsets.all(18),
             child: Row(

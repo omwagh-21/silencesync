@@ -308,10 +308,32 @@ class RuleEngineService extends ChangeNotifier {
     }
   }
 
+  ActiveRule? get flipRule =>
+      _activeRules.values.where((r) => r.source == RuleSource.flipToSilence).firstOrNull;
+
+  Future<void> setFlipToSilence(bool isFaceDown, {SilenceMode mode = SilenceMode.silent}) async {
+    const ruleId = 'rule_flip_face_down';
+    if (isFaceDown) {
+      await registerRule(ActiveRule(
+        id: ruleId,
+        title: 'Flip to Silence',
+        source: RuleSource.flipToSilence,
+        requestedMode: mode,
+        priority: RuleSource.flipToSilence.defaultPriority,
+        activatedAt: DateTime.now(),
+        details: 'Device resting face-down on table (${mode.label} active)',
+      ));
+    } else {
+      await removeRule(ruleId);
+    }
+  }
+
   static ActivityType _mapSourceToActivityType(RuleSource source) {
     switch (source) {
       case RuleSource.emergencyCall:
         return ActivityType.call;
+      case RuleSource.flipToSilence:
+        return ActivityType.sound;
       case RuleSource.manualOverride:
         return ActivityType.sound;
       case RuleSource.meeting:

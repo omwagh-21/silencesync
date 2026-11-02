@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart' hide Path;
+import '../../../core/services/permission_guard.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../time_rules/domain/models/time_schedule.dart';
 import '../data/location_repository.dart';
@@ -858,9 +859,19 @@ class _GeofencesPageState extends State<GeofencesPage>
                       onPressed: () async {
                         final lat = double.tryParse(latController.text.trim()) ?? targetLat;
                         final lon = double.tryParse(lonController.text.trim()) ?? targetLon;
+                        final zoneTitle = nameController.text.trim().isEmpty ? 'Saved Quiet Zone' : nameController.text.trim();
+
+                        final ok = await PermissionGuard.checkAndPromptLocation(context, zoneName: zoneTitle);
+                        if (!ok) return;
+
+                        if (selectedMode != SilenceMode.normal && selectedMode != SilenceMode.vibrate) {
+                          final dndOk = await PermissionGuard.checkAndPromptDnd(context, routineTitle: zoneTitle);
+                          if (!dndOk) return;
+                        }
+
                         final item = GeofenceLocationItem(
                           id: 'geo_${DateTime.now().millisecondsSinceEpoch}',
-                          name: nameController.text.trim().isEmpty ? 'Saved Quiet Zone' : nameController.text.trim(),
+                          name: zoneTitle,
                           address: addressController.text.trim().isEmpty
                               ? 'GPS (${lat.toStringAsFixed(4)}, ${lon.toStringAsFixed(4)})'
                               : addressController.text.trim(),
@@ -1361,7 +1372,17 @@ class _GeofencesPageState extends State<GeofencesPage>
                 _GeofenceCard(
                   location: loc,
                   distanceMeters: _locationRepo.distanceTo(loc),
-                  onToggle: (val) => _locationRepo.toggleLocation(loc.id, val),
+                  onToggle: (val) async {
+                    if (val) {
+                      final ok = await PermissionGuard.checkAndPromptLocation(context, zoneName: loc.name);
+                      if (!ok) return;
+                      if (loc.silenceMode != SilenceMode.normal && loc.silenceMode != SilenceMode.vibrate) {
+                        final dndOk = await PermissionGuard.checkAndPromptDnd(context, routineTitle: loc.name);
+                        if (!dndOk) return;
+                      }
+                    }
+                    _locationRepo.toggleLocation(loc.id, val);
+                  },
                   onSimulateToggle: () => _locationRepo.toggleZoneSimulation(loc.id),
                   onDelete: () => _confirmDeleteLocation(context, loc),
                 ),
@@ -2113,27 +2134,17 @@ class _MapLocationPickerDialogState extends State<_MapLocationPickerDialog> {
 
   Future<void> _reverseGeocode(double lat, double lon) async {
     try {
-      final uri = Uri.parse(
-        'https://nominatim.openstreetmap.org/reverse?lat=$lat&lon=$lon&format=json',
-      );
-      final res = await http.get(
-        uri,
-        headers: {'User-Agent': 'SilenceSync-App/1.0 (contact@silencesync.app)'},
-      ).timeout(const Duration(seconds: 4));
-      if (res.statusCode == 200 && mounted) {
-        final data = jsonDecode(res.body);
-        final displayName = data['display_name'] as String?;
-        if (displayName != null && displayName.isNotEmpty) {
-          final firstPart = displayName.split(',').first.trim();
-          setState(() {
-            _selectedAddress = displayName;
-            if (_nameController.text.isEmpty ||
-                _nameController.text == 'Selected Location' ||
-                _nameController.text == 'My Current Location') {
-              _nameController.text = firstPart;
-            }
-          });
-        }
+      final addr = await LocationRepository().reverseGeocodeCoordinates(lat, lon);
+      if (addr != null && addr.isNotEmpty && mounted) {
+        final firstPart = addr.split(',').first.trim();
+        setState(() {
+          _selectedAddress = addr;
+          if (_nameController.text.isEmpty ||
+              _nameController.text == 'Selected Location' ||
+              _nameController.text == 'My Current Location') {
+            _nameController.text = firstPart;
+          }
+        });
       }
     } catch (_) {}
   }
@@ -2152,6 +2163,46 @@ class _MapLocationPickerDialogState extends State<_MapLocationPickerDialog> {
       return;
     }
     setState(() => _isSearching = true);
+
+    // 1. First try Komoot Photon (Fast, free OpenStreetMap search engine)
+    try {
+      final photonUri = Uri.parse('https://photon.komoot.io/api/?q=${Uri.encodeComponent(q)}&limit=6');
+      final pRes = await http.get(photonUri).timeout(const Duration(seconds: 4));
+      if (pRes.statusCode == 200) {
+        final pData = jsonDecode(pRes.body);
+        final features = pData['features'] as List?;
+        if (features != null && features.isNotEmpty && mounted) {
+          final results = features.map<Map<String, dynamic>>((f) {
+            final geom = f['geometry'] as Map<String, dynamic>?;
+            final coords = geom?['coordinates'] as List?;
+            final lon = (coords?[0] as num?)?.toDouble() ?? 0.0;
+            final lat = (coords?[1] as num?)?.toDouble() ?? 0.0;
+            final props = f['properties'] as Map<String, dynamic>? ?? {};
+            final name = props['name'] as String? ?? q;
+            final street = props['street'] as String?;
+            final city = props['city'] as String? ?? props['district'] as String?;
+            final country = props['country'] as String?;
+            final addressParts = [name, street, city, country].where((p) => p != null && p.isNotEmpty).toList();
+            return {
+              'name': name,
+              'address': addressParts.join(', '),
+              'latitude': lat,
+              'longitude': lon,
+            };
+          }).where((r) => r['latitude'] != 0.0 && r['longitude'] != 0.0).toList();
+
+          if (results.isNotEmpty) {
+            setState(() {
+              _searchResults = results;
+              _isSearching = false;
+            });
+            return;
+          }
+        }
+      }
+    } catch (_) {}
+
+    // 2. Fallback to OpenStreetMap Nominatim
     try {
       final uri = Uri.parse(
         'https://nominatim.openstreetmap.org/search?q=${Uri.encodeComponent(q)}&format=json&limit=5&addressdetails=1',

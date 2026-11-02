@@ -85,6 +85,7 @@ class SoundSchedulerService {
   factory SoundSchedulerService() => _instance ??= SoundSchedulerService._internal();
 
   void Function(double lat, double lon, double acc)? onLocationUpdate;
+  void Function(bool isFlipped)? onFlipStateChanged;
 
   SoundSchedulerService._internal() {
     _channel.setMethodCallHandler(_handleMethodCall);
@@ -100,6 +101,12 @@ class SoundSchedulerService {
         if (lat != null && lon != null) {
           onLocationUpdate?.call(lat, lon, acc);
         }
+      }
+    } else if (call.method == 'onFlipStateChanged') {
+      final args = call.arguments;
+      if (args is Map) {
+        final isFlipped = args['isFlipped'] as bool? ?? false;
+        onFlipStateChanged?.call(isFlipped);
       }
     }
     return null;
@@ -240,6 +247,76 @@ class SoundSchedulerService {
       return result ?? false;
     } on PlatformException catch (e) {
       debugPrint('Error opening app details settings: ${e.message}');
+      return false;
+    }
+  }
+
+  Future<bool> isContactsPermissionGranted() async {
+    if (!_isAndroid) return true;
+    try {
+      final bool? result = await _channel.invokeMethod<bool>('isContactsPermissionGranted');
+      return result ?? false;
+    } on PlatformException catch (e) {
+      debugPrint('Error checking contacts permission: ${e.message}');
+      return false;
+    }
+  }
+
+  Future<bool> requestContactsPermission() async {
+    if (!_isAndroid) return true;
+    try {
+      final bool? result = await _channel.invokeMethod<bool>('requestContactsPermission');
+      return result ?? false;
+    } on PlatformException catch (e) {
+      debugPrint('Error requesting contacts permission: ${e.message}');
+      return false;
+    }
+  }
+
+  Future<Map<String, String>?> pickContactFromDevice() async {
+    if (!_isAndroid) return null;
+    try {
+      final dynamic result = await _channel.invokeMethod('pickContactFromDevice');
+      if (result is Map) {
+        return {
+          'name': result['name']?.toString() ?? '',
+          'phoneNumber': result['phoneNumber']?.toString() ?? '',
+        };
+      }
+      return null;
+    } on PlatformException catch (e) {
+      debugPrint('Error picking contact: ${e.message}');
+      return null;
+    }
+  }
+
+  Future<List<Map<String, String>>> getDeviceContacts() async {
+    if (!_isAndroid) return [];
+    try {
+      final dynamic result = await _channel.invokeMethod('getDeviceContacts');
+      if (result is List) {
+        return result.whereType<Map>().map((m) => {
+          'name': m['name']?.toString() ?? '',
+          'phoneNumber': m['phoneNumber']?.toString() ?? '',
+        }).toList();
+      }
+      return [];
+    } on PlatformException catch (e) {
+      debugPrint('Error reading device contacts: ${e.message}');
+      return [];
+    }
+  }
+
+  Future<bool> setFlipToSilenceEnabled(bool enabled, {String mode = 'SILENT'}) async {
+    if (!_isAndroid) return true;
+    try {
+      final bool? result = await _channel.invokeMethod<bool>('setFlipToSilenceEnabled', {
+        'enabled': enabled,
+        'mode': mode,
+      });
+      return result ?? false;
+    } on PlatformException catch (e) {
+      debugPrint('Error setting flip to silence: ${e.message}');
       return false;
     }
   }

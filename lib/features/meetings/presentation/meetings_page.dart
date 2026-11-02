@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../../../core/services/permission_guard.dart';
+import '../../../core/services/sound_scheduler_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../time_rules/domain/models/time_schedule.dart';
 import '../data/meeting_repository.dart';
@@ -14,11 +16,20 @@ class MeetingsPage extends StatefulWidget {
 
 class _MeetingsPageState extends State<MeetingsPage> {
   late final MeetingRepository _meetingRepo;
+  bool _hasCalendarPermission = true;
 
   @override
   void initState() {
     super.initState();
     _meetingRepo = MeetingRepository()..initialize();
+    _checkCalendarPermission();
+  }
+
+  Future<void> _checkCalendarPermission() async {
+    final granted = await SoundSchedulerService().isCalendarPermissionGranted();
+    if (mounted) {
+      setState(() => _hasCalendarPermission = granted);
+    }
   }
 
   void _showAddMeetingSheet({MeetingEventItem? existing}) {
@@ -371,6 +382,11 @@ class _MeetingsPageState extends State<MeetingsPage> {
                         final title = titleController.text.trim().isEmpty ? 'Scheduled Meeting' : titleController.text.trim();
                         final loc = locController.text.trim().isEmpty ? 'Online' : locController.text.trim();
 
+                        if (selectedMode != SilenceMode.normal && selectedMode != SilenceMode.vibrate) {
+                          final dndOk = await PermissionGuard.checkAndPromptDnd(context, routineTitle: title);
+                          if (!dndOk) return;
+                        }
+
                         final startDt = DateTime(
                           selectedDate.year,
                           selectedDate.month,
@@ -448,7 +464,70 @@ class _MeetingsPageState extends State<MeetingsPage> {
         return ListView(
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 100),
           children: [
-            // Active Meeting Live Banner if one is running
+            // Calendar Permission Request Banner if not granted
+            if (!_hasCalendarPermission)
+              Container(
+                margin: const EdgeInsets.only(bottom: 16),
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: isDark ? AppColors.darkCard : const Color(0xFFF5F3FF),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(
+                    color: isDark ? const Color(0xFF8B5CF6).withValues(alpha: 0.4) : const Color(0xFFDDD6FE),
+                    width: 1.2,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF8B5CF6).withValues(alpha: 0.15),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(Icons.calendar_month_rounded, color: Color(0xFF8B5CF6), size: 20),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Calendar Access Required',
+                            style: TextStyle(
+                              color: isDark ? AppColors.darkTextPrimary : const Color(0xFF4C1D95),
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Grant permission to sync meetings and auto-mute your phone.',
+                            style: TextStyle(
+                              color: isDark ? AppColors.darkTextSecondary : const Color(0xFF6D28D9),
+                              fontSize: 11.5,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF8B5CF6),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                      onPressed: () async {
+                        await SoundSchedulerService().requestCalendarPermission();
+                        _checkCalendarPermission();
+                      },
+                      child: const Text('Grant', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                    ),
+                  ],
+                ),
+              ),
             if (activeMeeting != null && syncEnabled)
               Container(
                 margin: const EdgeInsets.only(bottom: 16),
@@ -643,7 +722,13 @@ class _MeetingsPageState extends State<MeetingsPage> {
                       Switch.adaptive(
                         value: syncEnabled,
                         activeTrackColor: AppColors.violetAccent,
-                        onChanged: (val) => _meetingRepo.setCalendarSyncEnabled(val),
+                        onChanged: (val) async {
+                          if (val) {
+                            final ok = await PermissionGuard.checkAndPromptCalendar(context);
+                            if (!ok) return;
+                          }
+                          _meetingRepo.setCalendarSyncEnabled(val);
+                        },
                       ),
                     ],
                   ),
@@ -712,58 +797,127 @@ class _MeetingsPageState extends State<MeetingsPage> {
             const SizedBox(height: 22),
 
             // Header & Add Meeting button
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'Your Meetings (${meetings.length})',
-                  style: TextStyle(
-                    color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                Row(
-                  children: [
-                    OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.violetAccent,
-                        side: const BorderSide(color: AppColors.violetAccent),
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final isNarrow = constraints.maxWidth < 420;
+                if (isNarrow) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Your Meetings (${meetings.length})',
+                        style: TextStyle(
+                          color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
-                      onPressed: () async {
-                        final count = await _meetingRepo.syncDeviceCalendar();
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(count > 0
-                                  ? 'Synced $count event(s) from device calendar!'
-                                  : 'Device calendar synced. No new events found.'),
-                              backgroundColor: AppColors.violetAccent,
-                              behavior: SnackBarBehavior.floating,
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: AppColors.violetAccent,
+                                side: const BorderSide(color: AppColors.violetAccent),
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                              ),
+                              onPressed: () async {
+                                final count = await _meetingRepo.syncDeviceCalendar();
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(count > 0
+                                          ? 'Synced $count event(s) from device calendar!'
+                                          : 'Device calendar synced. No new events found.'),
+                                      backgroundColor: AppColors.violetAccent,
+                                      behavior: SnackBarBehavior.floating,
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                    ),
+                                  );
+                                }
+                              },
+                              icon: const Icon(Icons.sync_rounded, size: 16),
+                              label: const Text('Sync', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12), overflow: TextOverflow.ellipsis),
                             ),
-                          );
-                        }
-                      },
-                      icon: const Icon(Icons.sync_rounded, size: 16),
-                      label: const Text('Sync', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12)),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: FilledButton.icon(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: AppColors.violetAccent,
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                              ),
+                              onPressed: () => _showAddMeetingSheet(),
+                              icon: const Icon(Icons.add_rounded, size: 18),
+                              label: const Text('Add Meeting', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13), overflow: TextOverflow.ellipsis),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  );
+                }
+                return Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Your Meetings (${meetings.length})',
+                        style: TextStyle(
+                          color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                     const SizedBox(width: 8),
-                    FilledButton.icon(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.violetAccent,
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      ),
-                      onPressed: () => _showAddMeetingSheet(),
-                      icon: const Icon(Icons.add_rounded, size: 18),
-                      label: const Text('Add Meeting', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                    Row(
+                      children: [
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.violetAccent,
+                            side: const BorderSide(color: AppColors.violetAccent),
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                          onPressed: () async {
+                            final count = await _meetingRepo.syncDeviceCalendar();
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(count > 0
+                                      ? 'Synced $count event(s) from device calendar!'
+                                      : 'Device calendar synced. No new events found.'),
+                                  backgroundColor: AppColors.violetAccent,
+                                  behavior: SnackBarBehavior.floating,
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                ),
+                              );
+                            }
+                          },
+                          icon: const Icon(Icons.sync_rounded, size: 16),
+                          label: const Text('Sync', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12)),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AppColors.violetAccent,
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                          onPressed: () => _showAddMeetingSheet(),
+                          icon: const Icon(Icons.add_rounded, size: 18),
+                          label: const Text('Add Meeting', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                        ),
+                      ],
                     ),
                   ],
-                ),
-              ],
+                );
+              },
             ),
             const SizedBox(height: 12),
 
@@ -804,7 +958,17 @@ class _MeetingsPageState extends State<MeetingsPage> {
                 _MeetingCard(
                   meeting: meeting,
                   isActiveNow: meeting.isCurrentlyActive(_meetingRepo.bufferMinutes) && syncEnabled,
-                  onToggle: (val) => _meetingRepo.toggleMeeting(meeting.id, val),
+                  onToggle: (val) async {
+                    if (val) {
+                      final ok = await PermissionGuard.checkAndPromptCalendar(context);
+                      if (!ok) return;
+                      if (meeting.silenceMode != SilenceMode.normal && meeting.silenceMode != SilenceMode.vibrate) {
+                        final dndOk = await PermissionGuard.checkAndPromptDnd(context, routineTitle: meeting.title);
+                        if (!dndOk) return;
+                      }
+                    }
+                    _meetingRepo.toggleMeeting(meeting.id, val);
+                  },
                   onEdit: () => _showAddMeetingSheet(existing: meeting),
                   onDelete: () => _meetingRepo.deleteMeeting(meeting.id),
                   onSimulate: () async {
@@ -971,7 +1135,11 @@ class _MeetingCard extends StatelessWidget {
           const SizedBox(height: 12),
           Divider(height: 1, color: isDark ? AppColors.darkBorder : AppColors.lightBorder),
           const SizedBox(height: 10),
-          Row(
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 8,
             children: [
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -999,31 +1167,35 @@ class _MeetingCard extends StatelessWidget {
                   ],
                 ),
               ),
-              const Spacer(),
-              // Test Simulation Button
-              FilledButton.tonal(
-                style: FilledButton.styleFrom(
-                  backgroundColor: purple.withValues(alpha: 0.12),
-                  foregroundColor: purple,
-                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                  minimumSize: const Size(54, 28),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                ),
-                onPressed: onSimulate,
-                child: const Text('Test Now', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
-              ),
-              const SizedBox(width: 2),
-              IconButton(
-                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                padding: EdgeInsets.zero,
-                icon: const Icon(Icons.edit_outlined, size: 17, color: AppColors.textMuted),
-                onPressed: onEdit,
-              ),
-              IconButton(
-                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                padding: EdgeInsets.zero,
-                icon: const Icon(Icons.delete_outline_rounded, size: 17, color: AppColors.textMuted),
-                onPressed: onDelete,
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // Test Simulation Button
+                  FilledButton.tonal(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: purple.withValues(alpha: 0.12),
+                      foregroundColor: purple,
+                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                      minimumSize: const Size(54, 28),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    ),
+                    onPressed: onSimulate,
+                    child: const Text('Test Now', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                  ),
+                  const SizedBox(width: 2),
+                  IconButton(
+                    constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                    padding: EdgeInsets.zero,
+                    icon: const Icon(Icons.edit_outlined, size: 17, color: AppColors.textMuted),
+                    onPressed: onEdit,
+                  ),
+                  IconButton(
+                    constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                    padding: EdgeInsets.zero,
+                    icon: const Icon(Icons.delete_outline_rounded, size: 17, color: AppColors.textMuted),
+                    onPressed: onDelete,
+                  ),
+                ],
               ),
             ],
           ),

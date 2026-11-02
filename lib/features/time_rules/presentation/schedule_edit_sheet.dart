@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../../../core/services/permission_guard.dart';
+import '../../../core/services/sound_scheduler_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../domain/models/time_schedule.dart';
 
@@ -144,9 +146,15 @@ class _ScheduleEditSheetState extends State<ScheduleEditSheet> {
     return sorted.map((d) => names[d] ?? '').join(', ');
   }
 
-  void _submit() {
+  Future<void> _submit() async {
     final title = _titleController.text.trim();
     if (title.isEmpty) return;
+
+    final isEnabled = widget.existingSchedule?.isEnabled ?? true;
+    if (isEnabled && _mode != SilenceMode.normal && _mode != SilenceMode.vibrate) {
+      final dndOk = await PermissionGuard.checkAndPromptDnd(context, routineTitle: title);
+      if (!dndOk) return;
+    }
 
     final schedule = TimeSchedule(
       id: widget.existingSchedule?.id ?? 'routine_${DateTime.now().millisecondsSinceEpoch}',
@@ -157,13 +165,23 @@ class _ScheduleEditSheetState extends State<ScheduleEditSheet> {
       endMinute: _endTime.minute,
       repeatDays: _repeatDays,
       mode: _mode,
-      isEnabled: widget.existingSchedule?.isEnabled ?? true,
+      isEnabled: isEnabled,
       iconCode: _iconCode,
       createdAt: widget.existingSchedule?.createdAt ?? DateTime.now(),
     );
 
     widget.onSave(schedule);
-    Navigator.of(context).pop();
+
+    // Verify background scheduling and alarm permissions
+    final soundService = SoundSchedulerService();
+    final canAlarm = await soundService.canScheduleExactAlarms();
+    if (!canAlarm) {
+      await soundService.requestExactAlarmPermission();
+    }
+
+    if (mounted) {
+      Navigator.of(context).pop();
+    }
   }
 
   @override

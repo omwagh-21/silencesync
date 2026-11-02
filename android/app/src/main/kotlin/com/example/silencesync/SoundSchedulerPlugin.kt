@@ -11,10 +11,13 @@ import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.CalendarContract
+import android.provider.ContactsContract
 import android.provider.Settings
+import android.util.Log
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import android.app.Activity
@@ -26,18 +29,31 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.PluginRegistry
 
-class SoundSchedulerPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware, PluginRegistry.RequestPermissionsResultListener {
+class SoundSchedulerPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware, PluginRegistry.RequestPermissionsResultListener, PluginRegistry.ActivityResultListener {
     companion object {
         const val CHANNEL_NAME = "com.example.silencesync/sound_scheduler"
         const val LOCATION_PERMISSION_REQ_CODE = 2001
         const val CALENDAR_PERMISSION_REQ_CODE = 2002
         const val PHONE_PERMISSION_REQ_CODE = 2003
+        const val CONTACTS_PERMISSION_REQ_CODE = 2004
+        const val CONTACT_PICKER_REQ_CODE = 2005
+
+        private var activeChannel: MethodChannel? = null
+
+        fun notifyFlipState(isFlipped: Boolean) {
+            Looper.getMainLooper()?.let {
+                Handler(it).post {
+                    activeChannel?.invokeMethod("onFlipStateChanged", mapOf("isFlipped" to isFlipped))
+                }
+            }
+        }
     }
 
     private var context: Context? = null
     private var activity: Activity? = null
     private var activityBinding: ActivityPluginBinding? = null
     private var pendingPermissionResult: MethodChannel.Result? = null
+    private var pendingPickerResult: MethodChannel.Result? = null
     private var channel: MethodChannel? = null
     private var locationListener: LocationListener? = null
 
@@ -45,16 +61,19 @@ class SoundSchedulerPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Act
         context = binding.applicationContext
         channel = MethodChannel(binding.binaryMessenger, CHANNEL_NAME)
         channel?.setMethodCallHandler(this)
+        activeChannel = channel
     }
 
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {
         activity = binding.activity
         activityBinding = binding
         binding.addRequestPermissionsResultListener(this)
+        binding.addActivityResultListener(this)
     }
 
     override fun onDetachedFromActivityForConfigChanges() {
         activityBinding?.removeRequestPermissionsResultListener(this)
+        activityBinding?.removeActivityResultListener(this)
         activityBinding = null
         activity = null
     }
@@ -63,14 +82,51 @@ class SoundSchedulerPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Act
         activity = binding.activity
         activityBinding = binding
         binding.addRequestPermissionsResultListener(this)
+        binding.addActivityResultListener(this)
     }
 
     override fun onDetachedFromActivity() {
         activityBinding?.removeRequestPermissionsResultListener(this)
+        activityBinding?.removeActivityResultListener(this)
         activityBinding = null
         activity = null
         pendingPermissionResult?.success(false)
         pendingPermissionResult = null
+        pendingPickerResult?.success(null)
+        pendingPickerResult = null
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
+        if (requestCode == CONTACT_PICKER_REQ_CODE) {
+            val res = pendingPickerResult
+            pendingPickerResult = null
+            if (resultCode == Activity.RESULT_OK && data?.data != null) {
+                val uri = data.data!!
+                val ctx = context
+                var name = ""
+                var number = ""
+                try {
+                    ctx?.contentResolver?.query(uri, arrayOf(
+                        ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                        ContactsContract.CommonDataKinds.Phone.NUMBER
+                    ), null, null, null)?.use { cursor ->
+                        if (cursor.moveToFirst()) {
+                            val nameIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                            val numIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                            if (nameIdx >= 0) name = cursor.getString(nameIdx) ?: ""
+                            if (numIdx >= 0) number = cursor.getString(numIdx) ?: ""
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.e("SoundSchedulerPlugin", "Error picking contact: ${e.message}")
+                }
+                res?.success(mapOf("name" to name, "phoneNumber" to number))
+            } else {
+                res?.success(null)
+            }
+            return true
+        }
+        return false
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray): Boolean {
@@ -92,6 +148,13 @@ class SoundSchedulerPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Act
         } else if (requestCode == PHONE_PERMISSION_REQ_CODE) {
             val ctx = context
             val granted = if (ctx != null) ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED else false
+            val resultGranted = granted || (grantResults.isNotEmpty() && grantResults.any { it == PackageManager.PERMISSION_GRANTED })
+            pendingPermissionResult?.success(resultGranted)
+            pendingPermissionResult = null
+            return true
+        } else if (requestCode == CONTACTS_PERMISSION_REQ_CODE) {
+            val ctx = context
+            val granted = if (ctx != null) ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED else false
             val resultGranted = granted || (grantResults.isNotEmpty() && grantResults.any { it == PackageManager.PERMISSION_GRANTED })
             pendingPermissionResult?.success(resultGranted)
             pendingPermissionResult = null
@@ -257,6 +320,86 @@ class SoundSchedulerPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Act
                 } catch (e: Exception) {
                     result.error("INTENT_ERROR", e.message, null)
                 }
+            }
+
+            "isContactsPermissionGranted" -> {
+                val granted = ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+                result.success(granted)
+            }
+
+            "requestContactsPermission" -> {
+                val act = activity
+                if (act != null) {
+                    pendingPermissionResult = result
+                    ActivityCompat.requestPermissions(act, arrayOf(Manifest.permission.READ_CONTACTS), CONTACTS_PERMISSION_REQ_CODE)
+                } else {
+                    result.success(false)
+                }
+            }
+
+            "pickContactFromDevice" -> {
+                val act = activity
+                if (act != null) {
+                    pendingPickerResult = result
+                    val pickIntent = Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)
+                    act.startActivityForResult(pickIntent, CONTACT_PICKER_REQ_CODE)
+                } else {
+                    result.error("NO_ACTIVITY", "Cannot open contact picker without an active activity", null)
+                }
+            }
+
+            "getDeviceContacts" -> {
+                val contactsList = mutableListOf<Map<String, String>>()
+                try {
+                    val cursor = ctx.contentResolver.query(
+                        ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                        arrayOf(
+                            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                            ContactsContract.CommonDataKinds.Phone.NUMBER
+                        ),
+                        null, null,
+                        ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " ASC"
+                    )
+                    cursor?.use {
+                        val nameIdx = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                        val numIdx = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                        val seen = mutableSetOf<String>()
+                        while (it.moveToNext()) {
+                            val name = if (nameIdx >= 0) it.getString(nameIdx) ?: "" else ""
+                            val number = if (numIdx >= 0) it.getString(numIdx) ?: "" else ""
+                            val clean = number.replace(Regex("[^0-9+]"), "")
+                            if (clean.isNotEmpty() && !seen.contains(clean)) {
+                                seen.add(clean)
+                                contactsList.add(mapOf("name" to name, "phoneNumber" to number))
+                            }
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.e("SoundSchedulerPlugin", "Failed reading contacts: ${e.message}")
+                }
+                result.success(contactsList)
+            }
+
+            "setFlipToSilenceEnabled" -> {
+                val enabled = call.argument<Boolean>("enabled") ?: true
+                val mode = call.argument<String>("mode") ?: "SILENT"
+                val prefs = ctx.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+                prefs.edit()
+                    .putBoolean(FlipToSilenceManager.PREFS_FLIP_ENABLED, enabled)
+                    .putString(FlipToSilenceManager.PREFS_FLIP_MODE, mode)
+                    .apply()
+
+                if (enabled) {
+                    FlipToSilenceManager.getInstance().startListening(ctx)
+                } else {
+                    FlipToSilenceManager.getInstance().stopListening()
+                }
+                result.success(true)
+            }
+
+            "isFlipToSilenceEnabled" -> {
+                val prefs = ctx.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+                result.success(prefs.getBoolean(FlipToSilenceManager.PREFS_FLIP_ENABLED, true))
             }
 
             "checkAndApplyScheduleNow" -> {
@@ -431,12 +574,46 @@ class SoundSchedulerPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Act
                     }
 
                     var bestLocation: Location? = null
-                    val providers = locationManager?.getProviders(true) ?: emptyList()
+                    val providers = listOfNotNull(
+                        if (locationManager?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true) LocationManager.GPS_PROVIDER else null,
+                        if (locationManager?.isProviderEnabled(LocationManager.NETWORK_PROVIDER) == true) LocationManager.NETWORK_PROVIDER else null,
+                        if (locationManager?.isProviderEnabled(LocationManager.PASSIVE_PROVIDER) == true) LocationManager.PASSIVE_PROVIDER else null
+                    )
+
                     for (provider in providers) {
                         val l = try { locationManager?.getLastKnownLocation(provider) } catch (_: SecurityException) { null } ?: continue
                         if (bestLocation == null || l.accuracy < bestLocation.accuracy) {
                             bestLocation = l
                         }
+                    }
+
+                    // Request fresh active hardware GPS & Network location updates to calibrate accuracy
+                    val activeProviders = listOfNotNull(
+                        if (locationManager?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true) LocationManager.GPS_PROVIDER else null,
+                        if (locationManager?.isProviderEnabled(LocationManager.NETWORK_PROVIDER) == true) LocationManager.NETWORK_PROVIDER else null
+                    )
+                    for (p in activeProviders) {
+                        try {
+                            val singleListener = object : LocationListener {
+                                override fun onLocationChanged(loc: Location) {
+                                    try { locationManager?.removeUpdates(this) } catch (_: Exception) {}
+                                    channel?.invokeMethod("onLocationChanged", mapOf(
+                                        "latitude" to loc.latitude,
+                                        "longitude" to loc.longitude,
+                                        "accuracy" to loc.accuracy.toDouble(),
+                                        "provider" to (loc.provider ?: "gps")
+                                    ))
+                                }
+                                @Deprecated("Deprecated in Java")
+                                override fun onStatusChanged(pr: String?, s: Int, b: Bundle?) {}
+                                override fun onProviderEnabled(pr: String) {}
+                                override fun onProviderDisabled(pr: String) {}
+                            }
+                            locationManager?.requestLocationUpdates(p, 0L, 0f, singleListener, Looper.getMainLooper())
+                            Handler(Looper.getMainLooper()).postDelayed({
+                                try { locationManager?.removeUpdates(singleListener) } catch (_: Exception) {}
+                            }, 5000L)
+                        } catch (_: SecurityException) {}
                     }
 
                     if (bestLocation != null) {
@@ -465,39 +642,53 @@ class SoundSchedulerPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Act
                         return
                     }
 
-                    val provider = when {
-                        locationManager?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true -> LocationManager.GPS_PROVIDER
-                        locationManager?.isProviderEnabled(LocationManager.NETWORK_PROVIDER) == true -> LocationManager.NETWORK_PROVIDER
-                        else -> null
+                    locationListener?.let { locationManager?.removeUpdates(it) }
+                    val listener = object : LocationListener {
+                        override fun onLocationChanged(location: Location) {
+                            channel?.invokeMethod("onLocationChanged", mapOf(
+                                "latitude" to location.latitude,
+                                "longitude" to location.longitude,
+                                "accuracy" to location.accuracy.toDouble(),
+                                "provider" to (location.provider ?: "gps")
+                            ))
+                        }
+                        @Deprecated("Deprecated in Java")
+                        override fun onStatusChanged(p: String?, s: Int, e: Bundle?) {}
+                        override fun onProviderEnabled(p: String) {}
+                        override fun onProviderDisabled(p: String) {}
+                    }
+                    locationListener = listener
+
+                    var registered = false
+                    // 1. High precision satellite GPS for outdoor sub-meter / 3-meter accuracy
+                    if (locationManager?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true) {
+                        try {
+                            locationManager.requestLocationUpdates(
+                                LocationManager.GPS_PROVIDER,
+                                5000L,
+                                5f,
+                                listener,
+                                Looper.getMainLooper()
+                            )
+                            registered = true
+                        } catch (_: SecurityException) {}
                     }
 
-                    if (provider != null) {
-                        locationListener?.let { locationManager?.removeUpdates(it) }
-                        val listener = object : LocationListener {
-                            override fun onLocationChanged(location: Location) {
-                                channel?.invokeMethod("onLocationChanged", mapOf(
-                                    "latitude" to location.latitude,
-                                    "longitude" to location.longitude,
-                                    "accuracy" to location.accuracy.toDouble()
-                                ))
-                            }
-                            @Deprecated("Deprecated in Java")
-                            override fun onStatusChanged(p: String?, s: Int, e: Bundle?) {}
-                            override fun onProviderEnabled(p: String) {}
-                            override fun onProviderDisabled(p: String) {}
-                        }
-                        locationListener = listener
-                        locationManager?.requestLocationUpdates(
-                            provider,
-                            10000L,
-                            10f,
-                            listener,
-                            Looper.getMainLooper()
-                        )
-                        result.success(true)
-                    } else {
-                        result.success(false)
+                    // 2. Wi-Fi / Cell tower triangulation for rapid indoor fixes
+                    if (locationManager?.isProviderEnabled(LocationManager.NETWORK_PROVIDER) == true) {
+                        try {
+                            locationManager.requestLocationUpdates(
+                                LocationManager.NETWORK_PROVIDER,
+                                5000L,
+                                5f,
+                                listener,
+                                Looper.getMainLooper()
+                            )
+                            registered = true
+                        } catch (_: SecurityException) {}
                     }
+
+                    result.success(registered)
                 } catch (e: Exception) {
                     result.error("LOCATION_ERROR", e.message, null)
                 }

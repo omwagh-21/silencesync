@@ -21,9 +21,34 @@ class _ContactsPageState extends State<ContactsPage> {
     _repository.initialize();
   }
 
-  void _showAddEditSheet({ContactRule? existing}) {
-    final nameCtrl = TextEditingController(text: existing?.contactName ?? '');
-    final phoneCtrl = TextEditingController(text: existing?.phoneNumber ?? '');
+  Future<void> _importFromDeviceContacts() async {
+    final hasPerm = await _repository.isContactsPermissionGranted();
+    if (!hasPerm) {
+      final granted = await _repository.requestContactsPermission();
+      if (!granted && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text('Contact permission is needed to import saved numbers from your phone.'),
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+        );
+        return;
+      }
+    }
+
+    final picked = await _repository.pickContactFromDevice();
+    if (picked != null && picked['name'] != null && mounted) {
+      _showAddEditSheet(
+        importedName: picked['name'],
+        importedPhone: picked['phoneNumber'],
+      );
+    }
+  }
+
+  void _showAddEditSheet({ContactRule? existing, String? importedName, String? importedPhone}) {
+    final nameCtrl = TextEditingController(text: importedName ?? existing?.contactName ?? '');
+    final phoneCtrl = TextEditingController(text: importedPhone ?? existing?.phoneNumber ?? '');
     final noteCtrl = TextEditingController(text: existing?.note ?? '');
     SilenceMode selectedMode = existing?.soundMode ?? SilenceMode.normal;
     bool isAllDay = existing?.isAllDay ?? true;
@@ -110,6 +135,23 @@ class _ContactsPageState extends State<ContactsPage> {
                       ],
                     ),
                     const SizedBox(height: 18),
+                    // Pick directly from phone contacts button
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 11),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                        onPressed: () async {
+                          Navigator.pop(ctx);
+                          await _importFromDeviceContacts();
+                        },
+                        icon: const Icon(Icons.perm_contact_calendar_rounded, size: 16),
+                        label: const Text('Pick From Saved Contacts on Phone', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
                     TextField(
                       controller: nameCtrl,
                       decoration: const InputDecoration(
@@ -348,6 +390,11 @@ class _ContactsPageState extends State<ContactsPage> {
                         ),
                       ],
                     ),
+                  ),
+                  IconButton(
+                    tooltip: 'Import Phone Contact',
+                    onPressed: () => _importFromDeviceContacts(),
+                    icon: const Icon(Icons.perm_contact_calendar_rounded, color: Colors.white, size: 22),
                   ),
                   IconButton(
                     tooltip: 'Add Rule',

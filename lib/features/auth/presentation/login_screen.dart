@@ -314,7 +314,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       width: 76,
                       height: 76,
                       decoration: BoxDecoration(
-                        shape: BoxShape.circle,
+                        borderRadius: BorderRadius.circular(22),
                         color: AppColors.darkCard,
                         border: Border.all(color: AppColors.primary.withValues(alpha: 0.4), width: 2),
                         boxShadow: [
@@ -325,23 +325,26 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                         ],
                       ),
-                      padding: const EdgeInsets.all(14),
-                      child: Image.asset(
-                        'assets/images/silencesync_logo.png',
-                        fit: BoxFit.contain,
-                        errorBuilder: (context, error, stackTrace) => const Icon(
-                          Icons.volume_off_rounded,
-                          size: 38,
-                          color: AppColors.primaryLight,
+                      padding: const EdgeInsets.all(8),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(16),
+                        child: Image.asset(
+                          'assets/images/silencesync_logo.png',
+                          fit: BoxFit.contain,
+                          errorBuilder: (context, error, stackTrace) => const Icon(
+                            Icons.volume_off_rounded,
+                            size: 38,
+                            color: AppColors.primaryLight,
+                          ),
                         ),
                       ),
                     ),
                     const SizedBox(height: 16),
                     const Text(
-                      'SilentSync',
+                      'Smart Phone Silencer',
                       style: TextStyle(
                         color: Colors.white,
-                        fontSize: 28,
+                        fontSize: 26,
                         fontWeight: FontWeight.w800,
                         letterSpacing: -0.3,
                       ),

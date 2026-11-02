@@ -9,29 +9,18 @@ import '../domain/models/time_schedule.dart';
 
 class ScheduleRepository extends ChangeNotifier {
   static const String _prefsKey = 'silencesync_user_schedules';
+  static final ScheduleRepository _instance = ScheduleRepository._internal();
+  factory ScheduleRepository({SoundSchedulerService? service}) => _instance;
+
   final SoundSchedulerService _service;
   
   List<TimeSchedule> _schedules = [];
   bool _isDndGranted = true;
   bool _isLoading = true;
-  bool _disposed = false;
   NativeScheduleState _nativeState = NativeScheduleState.fallback();
   BackgroundReliabilityStatus _reliabilityStatus = BackgroundReliabilityStatus.fallback();
 
-  @override
-  void dispose() {
-    _disposed = true;
-    super.dispose();
-  }
-
-  @override
-  void notifyListeners() {
-    if (!_disposed) {
-      super.notifyListeners();
-    }
-  }
-
-  ScheduleRepository({SoundSchedulerService? service})
+  ScheduleRepository._internal({SoundSchedulerService? service})
       : _service = service ?? SoundSchedulerService();
 
   List<TimeSchedule> get schedules => List.unmodifiable(_schedules);

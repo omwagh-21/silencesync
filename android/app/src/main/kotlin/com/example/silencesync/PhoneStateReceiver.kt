@@ -12,6 +12,9 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import org.json.JSONArray
 import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class PhoneStateReceiver : BroadcastReceiver() {
     companion object {
@@ -26,6 +29,11 @@ class PhoneStateReceiver : BroadcastReceiver() {
         private var lastCallNumber: String? = null
         private var lastCallTime: Long = 0L
         private var callCountInWindow = 0
+
+        // Per-call tracking
+        private var currentIncomingNumber: String = ""
+        private var wasAnswered: Boolean = false
+        private var currentOverrideReason: String? = null
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -41,13 +49,17 @@ class PhoneStateReceiver : BroadcastReceiver() {
 
         when (stateStr) {
             TelephonyManager.EXTRA_STATE_RINGING -> {
+                currentIncomingNumber = incomingNumber
+                wasAnswered = false
+                currentOverrideReason = null
                 handleIncomingRinging(context, audioManager, prefs, incomingNumber)
             }
-            TelephonyManager.EXTRA_STATE_IDLE -> {
-                handleCallEnded(context, audioManager)
-            }
             TelephonyManager.EXTRA_STATE_OFFHOOK -> {
-                // Call answered - maintain sound behavior during call
+                wasAnswered = true
+                Log.d(TAG, "Call answered by user: $currentIncomingNumber")
+            }
+            TelephonyManager.EXTRA_STATE_IDLE -> {
+                handleCallEnded(context, audioManager, prefs)
             }
         }
     }
@@ -63,12 +75,16 @@ class PhoneStateReceiver : BroadcastReceiver() {
         val repeatWindowMins = (prefs.getLong("flutter.silencesync_repeat_window_minutes", 5L)).toInt()
         val requiredCount = (prefs.getLong("flutter.silencesync_repeat_required_count", 2L)).toInt()
         val vipBypassEnabled = prefs.getBoolean("flutter.silencesync_vip_bypass_enabled", true)
+        val priorityCallingEnabled = prefs.getBoolean("flutter.silencesync_priority_calling_enabled", true)
         val vipJson = prefs.getString("flutter.silencesync_vip_contacts", null)
 
         val cleanIncoming = incomingNumber.replace(Regex("[^0-9]"), "")
 
-        // 1. Check VIP Match
+        // 1. Check VIP and Priority Match
         var matchedVipName: String? = null
+        var matchedVipTag: String? = null
+        var isFavoriteOrFamily = false
+
         if (vipBypassEnabled && !vipJson.isNullOrEmpty() && cleanIncoming.isNotEmpty()) {
             try {
                 val array = JSONArray(vipJson)
@@ -84,6 +100,9 @@ class PhoneStateReceiver : BroadcastReceiver() {
                             (vipPhone.length >= 7 && cleanIncoming.endsWith(vipPhone))
                         ) {
                             matchedVipName = obj.optString("name", "VIP Contact")
+                            matchedVipTag = obj.optString("relationshipTag", "Family")
+                            val isFav = obj.optBoolean("isFavorite", false)
+                            isFavoriteOrFamily = isFav || matchedVipTag.equals("Family", ignoreCase = true) || matchedVipTag.equals("Spouse", ignoreCase = true)
                             break
                         }
                     }
@@ -113,10 +132,11 @@ class PhoneStateReceiver : BroadcastReceiver() {
         // 3. Trigger Emergency Sound Override if VIP or Repeat Threshold
         if (matchedVipName != null || isRepeatThresholdMet) {
             val reason = if (matchedVipName != null) {
-                "VIP Contact ($matchedVipName)"
+                "VIP Contact ($matchedVipName${if (matchedVipTag != null) " · $matchedVipTag" else ""})"
             } else {
                 "Repeat Caller ($callCountInWindow calls in $repeatWindowMins min)"
             }
+            currentOverrideReason = reason
 
             Log.i(TAG, "Triggering emergency ringer override: $reason")
 
@@ -137,23 +157,81 @@ class PhoneStateReceiver : BroadcastReceiver() {
                 val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_RING)
                 audioManager.setStreamVolume(AudioManager.STREAM_RING, maxVol, 0)
 
-                showEmergencyNotification(context, reason, incomingNumber)
+                showEmergencyNotification(context, reason, incomingNumber.ifEmpty { cleanIncoming })
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to apply emergency ringer override: ${e.message}")
             }
         }
     }
 
-    private fun handleCallEnded(context: Context, audioManager: AudioManager) {
+    private fun handleCallEnded(
+        context: Context,
+        audioManager: AudioManager,
+        prefs: android.content.SharedPreferences
+    ) {
+        val callerNum = currentIncomingNumber.ifEmpty { "Unknown Caller" }
+        val isOverride = isEmergencyOverriding
+        val reason = currentOverrideReason
+        val wasMissed = !wasAnswered && callerNum.isNotEmpty()
+
+        // 1. Log to full persistent call history
+        try {
+            val historyJson = prefs.getString("flutter.silencesync_call_history_full", "[]") ?: "[]"
+            val array = JSONArray(historyJson)
+
+            val entry = JSONObject().apply {
+                put("id", "call_${System.currentTimeMillis()}")
+                put("callerName", callerNum)
+                put("phoneNumber", callerNum)
+                put("type", if (isOverride) "emergencyOverride" else if (wasMissed) "missed" else "incoming")
+                put("timestamp", SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS", Locale.US).format(Date()))
+                put("bypassedSilentMode", isOverride)
+                put("overrideReason", reason)
+                put("isImportant", isOverride || callCountInWindow >= 2)
+                put("repeatCountInWindow", if (callCountInWindow > 0) callCountInWindow else 1)
+            }
+
+            // Prepend new entry
+            val newArray = JSONArray()
+            newArray.put(entry)
+            for (i in 0 until Math.min(array.length(), 99)) {
+                newArray.put(array.get(i))
+            }
+            prefs.edit().putString("flutter.silencesync_call_history_full", newArray.toString()).apply()
+            Log.d(TAG, "Saved call to history: ${entry.getString("type")}")
+        } catch (e: Exception) {
+            Log.e(TAG, "Error writing call history entry: ${e.message}")
+        }
+
+        // 2. Check if missed during active silence routine
+        val activeSchedId = prefs.getString(AlarmHelper.KEY_ACTIVE_SCHEDULE_ID, null)
+        val activeSchedTitle = prefs.getString(AlarmHelper.KEY_ACTIVE_SCHEDULE_TITLE, "Routine") ?: "Routine"
+
+        if (wasMissed && activeSchedId != null && !isOverride) {
+            try {
+                val missedJson = prefs.getString("flutter.silencesync_missed_silent_calls", "[]") ?: "[]"
+                val missedArray = JSONArray(missedJson)
+                val missedObj = JSONObject().apply {
+                    put("id", "missed_${System.currentTimeMillis()}")
+                    put("callerName", callerNum)
+                    put("phoneNumber", callerNum)
+                    put("timestamp", SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS", Locale.US).format(Date()))
+                    put("routineTitle", activeSchedTitle)
+                }
+                missedArray.put(missedObj)
+                prefs.edit().putString("flutter.silencesync_missed_silent_calls", missedArray.toString()).apply()
+                Log.d(TAG, "Recorded missed call during silent routine '$activeSchedTitle'")
+            } catch (e: Exception) {
+                Log.e(TAG, "Error recording missed silent call: ${e.message}")
+            }
+        }
+
+        // 3. Restore ringer state after emergency override
         if (isEmergencyOverriding) {
             Log.i(TAG, "Call ended. Restoring pre-override ringer mode: $savedRingerMode")
             isEmergencyOverriding = false
 
             try {
-                val prefs = context.getSharedPreferences(AlarmHelper.PREFS_NAME, Context.MODE_PRIVATE)
-                val activeSchedId = prefs.getString(AlarmHelper.KEY_ACTIVE_SCHEDULE_ID, null)
-                val activeSchedTitle = prefs.getString(AlarmHelper.KEY_ACTIVE_SCHEDULE_TITLE, "Routine") ?: "Routine"
-
                 if (activeSchedId != null) {
                     // Re-apply active silence routine
                     SoundManager.applySilence(context, activeSchedId, activeSchedTitle, "SILENT")
@@ -166,6 +244,11 @@ class PhoneStateReceiver : BroadcastReceiver() {
 
             dismissEmergencyNotification(context)
         }
+
+        // Reset per-call variables
+        currentIncomingNumber = ""
+        wasAnswered = false
+        currentOverrideReason = null
     }
 
     private fun showEmergencyNotification(context: Context, reason: String, number: String) {
@@ -178,6 +261,7 @@ class PhoneStateReceiver : BroadcastReceiver() {
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
                 description = "Alerts for VIP and repeat emergency call overrides"
+                enableVibration(true)
             }
             nm.createNotificationChannel(channel)
         }
@@ -185,7 +269,7 @@ class PhoneStateReceiver : BroadcastReceiver() {
         val notif = NotificationCompat.Builder(context, EMERGENCY_CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle("Emergency Call: $reason")
-            .setContentText("Incoming call from $number bypassed silent mode.")
+            .setContentText("Incoming call from $number bypassed quiet mode.")
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setAutoCancel(true)
             .build()

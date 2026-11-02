@@ -237,6 +237,91 @@ class AiToolsProvider {
               ),
             },
           ),
+
+          // 17. Create Calendar Meeting
+          FunctionDeclaration(
+            'createMeeting',
+            'Creates and schedules a calendar meeting or study sync in the app. Appears immediately on the Meetings tab and silences device during meeting time.',
+            parameters: {
+              'title': Schema.string(
+                description: 'Title of the meeting (e.g. "Team Sync", "Client Discussion", "Physics Group Study").',
+              ),
+              'startHour': Schema.integer(
+                description: 'Start hour in 24h format (0-23).',
+              ),
+              'startMinute': Schema.integer(
+                description: 'Start minute (0-59).',
+              ),
+              'endHour': Schema.integer(
+                description: 'End hour in 24h format (0-23).',
+              ),
+              'endMinute': Schema.integer(
+                description: 'End minute (0-59).',
+              ),
+              'dayOffset': Schema.integer(
+                description: 'Days from today: 0 for today, 1 for tomorrow, 2 for day after tomorrow, etc. Defaults to 0.',
+              ),
+              'location': Schema.string(
+                description: 'Meeting location or meeting link (e.g. "Google Meet", "Room 402", "Online"). Defaults to "Online".',
+              ),
+              'mode': Schema.enumString(
+                enumValues: ['silent', 'vibrate'],
+                description: 'Silence profile to apply during meeting. Defaults to silent.',
+              ),
+            },
+          ),
+
+          // 18. Select or Activate Geofence Location
+          FunctionDeclaration(
+            'selectLocation',
+            'Selects, sets, or activates a quiet location/geofence (e.g. "Library", "Office", "Hospital", "Classroom"). If saved, sets active geofence and applies sound mode; if not found, creates it at current coordinates.',
+            parameters: {
+              'locationName': Schema.string(
+                description: 'Name of the place, e.g. "Library", "Office", "Hospital", "Classroom".',
+              ),
+              'mode': Schema.enumString(
+                enumValues: ['silent', 'vibrate', 'normal'],
+                description: 'Sound mode to apply when at this location. Defaults to silent.',
+              ),
+              'radiusMeters': Schema.number(
+                description: 'Radius in meters. Defaults to 150.',
+              ),
+            },
+          ),
+
+          // 19. Create Location Geofence Zone
+          FunctionDeclaration(
+            'createLocationGeofence',
+            'Creates and saves a new location-based geofence silence zone in the app.',
+            parameters: {
+              'name': Schema.string(
+                description: 'Name of the geofence zone.',
+              ),
+              'address': Schema.string(
+                description: 'Human readable address or description.',
+              ),
+              'latitude': Schema.number(
+                description: 'GPS latitude coordinate.',
+              ),
+              'longitude': Schema.number(
+                description: 'GPS longitude coordinate.',
+              ),
+              'radiusMeters': Schema.number(
+                description: 'Geofence radius in meters.',
+              ),
+              'mode': Schema.enumString(
+                enumValues: ['silent', 'vibrate', 'normal'],
+                description: 'Sound mode to trigger inside zone.',
+              ),
+            },
+          ),
+
+          // 20. Get Emergency Call History
+          FunctionDeclaration(
+            'getEmergencyCallHistory',
+            'Returns the call history log including missed, incoming, and emergency-override calls with status details.',
+            parameters: {},
+          ),
         ]),
       ];
 
@@ -277,6 +362,14 @@ class AiToolsProvider {
           return await _toggleRepeatCallDetection(call.args);
         case 'simulateEmergencyCall':
           return await _simulateEmergencyCall(call.args);
+        case 'createMeeting':
+          return await _createMeeting(call.args);
+        case 'selectLocation':
+          return await _selectLocation(call.args);
+        case 'createLocationGeofence':
+          return await _createLocationGeofence(call.args);
+        case 'getEmergencyCallHistory':
+          return _getEmergencyCallHistory();
         default:
           return {'error': 'Unknown function: ${call.name}'};
       }
@@ -721,6 +814,195 @@ class AiToolsProvider {
       'message': isBypass
           ? 'Emergency Call Recognized ($result)! Ringer sounded even though phone was silent.'
           : 'Incoming call registered. Did not meet VIP or repeat caller threshold.',
+    };
+  }
+
+  Future<Map<String, Object?>> _createMeeting(Map<String, Object?> args) async {
+    final title = (args['title'] as String? ?? 'Scheduled Meeting').trim();
+    final startH = (args['startHour'] as num?)?.toInt() ?? 10;
+    final startM = (args['startMinute'] as num?)?.toInt() ?? 0;
+    final endH = (args['endHour'] as num?)?.toInt() ?? ((startH + 1) % 24);
+    final endM = (args['endMinute'] as num?)?.toInt() ?? startM;
+    final location = (args['location'] as String? ?? 'Online').trim();
+    final modeStr = args['mode'] as String? ?? 'silent';
+    final mode = SilenceMode.fromCode(modeStr);
+
+    DateTime startDt;
+    DateTime endDt;
+
+    if (args['startTimeIso'] != null && args['endTimeIso'] != null) {
+      startDt = DateTime.tryParse(args['startTimeIso'] as String) ?? DateTime.now();
+      endDt = DateTime.tryParse(args['endTimeIso'] as String) ?? startDt.add(const Duration(hours: 1));
+    } else {
+      final now = DateTime.now();
+      int year = (args['year'] as num?)?.toInt() ?? now.year;
+      int month = (args['month'] as num?)?.toInt() ?? now.month;
+      int day = (args['day'] as num?)?.toInt() ?? now.day;
+      final dayOffset = (args['dayOffset'] as num?)?.toInt();
+      if (dayOffset != null && args['day'] == null && args['year'] == null) {
+        final meetingDay = now.add(Duration(days: dayOffset));
+        year = meetingDay.year;
+        month = meetingDay.month;
+        day = meetingDay.day;
+      }
+
+      startDt = DateTime(year, month, day, startH, startM);
+      endDt = DateTime(year, month, day, endH, endM);
+      if (endDt.isBefore(startDt)) {
+        endDt = endDt.add(const Duration(days: 1));
+      }
+    }
+
+    final newMeeting = MeetingEventItem(
+      id: 'meet_${DateTime.now().millisecondsSinceEpoch}',
+      title: title.isEmpty ? 'Scheduled Meeting' : title,
+      calendarName: 'SilentSync AI',
+      location: location.isEmpty ? 'Online' : location,
+      startTime: startDt,
+      endTime: endDt,
+      isBusy: true,
+      isEnabled: true,
+      silenceMode: mode,
+    );
+
+    await _meetingRepo.addMeeting(newMeeting);
+
+    return {
+      'success': true,
+      'meeting': {
+        'id': newMeeting.id,
+        'title': newMeeting.title,
+        'date': newMeeting.formattedDate,
+        'time': newMeeting.formattedTime,
+        'location': newMeeting.location,
+        'mode': newMeeting.silenceMode.label,
+        'calendar': newMeeting.calendarName,
+      },
+      'message': 'Meeting "${newMeeting.title}" created successfully for ${newMeeting.formattedDate} (${newMeeting.formattedTime}).',
+    };
+  }
+
+  Future<Map<String, Object?>> _selectLocation(Map<String, Object?> args) async {
+    final name = (args['locationName'] as String? ?? 'Quiet Zone').trim();
+    final modeStr = args['mode'] as String? ?? 'silent';
+    final mode = SilenceMode.fromCode(modeStr);
+    final radius = (args['radiusMeters'] as num?)?.toDouble() ?? 150.0;
+
+    // 1. Search for existing saved location by name
+    final existing = _locationRepo.locations.where(
+      (l) => l.name.toLowerCase().contains(name.toLowerCase()) || name.toLowerCase().contains(l.name.toLowerCase()),
+    ).toList();
+
+    GeofenceLocationItem targetLocation;
+    bool isNewlyCreated = false;
+
+    if (existing.isNotEmpty) {
+      targetLocation = existing.first;
+      if (!targetLocation.isEnabled) {
+        await _locationRepo.toggleLocation(targetLocation.id, true);
+      }
+    } else {
+      isNewlyCreated = true;
+      targetLocation = GeofenceLocationItem(
+        id: 'geo_${DateTime.now().millisecondsSinceEpoch}',
+        name: name,
+        address: 'Saved via SilentSync AI',
+        latitude: _locationRepo.deviceLatitude,
+        longitude: _locationRepo.deviceLongitude,
+        radiusMeters: radius,
+        silenceMode: mode,
+        isInside: true,
+        isEnabled: true,
+      );
+      await _locationRepo.addLocation(targetLocation);
+    }
+
+    // 2. Activate this location in RuleEngine immediately
+    await _ruleEngine.registerRule(
+      ActiveRule(
+        id: targetLocation.id,
+        title: targetLocation.name,
+        source: RuleSource.geofence,
+        requestedMode: targetLocation.silenceMode,
+        priority: RuleSource.geofence.defaultPriority,
+        activatedAt: DateTime.now(),
+        details: 'Geofence active (${targetLocation.radiusMeters.toInt()}m radius) · ${targetLocation.silenceMode.label} mode',
+      ),
+    );
+
+    await _locationRepo.checkGeofencesAgainstCoordinates(
+      targetLocation.latitude,
+      targetLocation.longitude,
+    );
+
+    return {
+      'success': true,
+      'isNewlyCreated': isNewlyCreated,
+      'location': {
+        'id': targetLocation.id,
+        'name': targetLocation.name,
+        'radiusMeters': targetLocation.radiusMeters,
+        'mode': targetLocation.silenceMode.label,
+        'isInside': true,
+      },
+      'message': isNewlyCreated
+          ? 'Created new geofence "${targetLocation.name}" and set sound mode to ${targetLocation.silenceMode.label}.'
+          : 'Selected "${targetLocation.name}". Geofence active and sound profile set to ${targetLocation.silenceMode.label}.',
+    };
+  }
+
+  Future<Map<String, Object?>> _createLocationGeofence(Map<String, Object?> args) async {
+    final name = (args['name'] as String? ?? 'Quiet Zone').trim();
+    final address = args['address'] as String? ?? 'Custom Geofence';
+    final lat = (args['latitude'] as num?)?.toDouble() ?? _locationRepo.deviceLatitude;
+    final lon = (args['longitude'] as num?)?.toDouble() ?? _locationRepo.deviceLongitude;
+    final radius = (args['radiusMeters'] as num?)?.toDouble() ?? 150.0;
+    final modeStr = args['mode'] as String? ?? 'silent';
+    final mode = SilenceMode.fromCode(modeStr);
+
+    final item = GeofenceLocationItem(
+      id: 'geo_${DateTime.now().millisecondsSinceEpoch}',
+      name: name,
+      address: address,
+      latitude: lat,
+      longitude: lon,
+      radiusMeters: radius,
+      silenceMode: mode,
+      isInside: false,
+      isEnabled: true,
+    );
+
+    await _locationRepo.addLocation(item);
+
+    return {
+      'success': true,
+      'geofence': {
+        'id': item.id,
+        'name': item.name,
+        'radiusMeters': item.radiusMeters,
+        'mode': item.silenceMode.label,
+      },
+      'message': 'Geofence "${item.name}" created successfully.',
+    };
+  }
+
+  Map<String, Object?> _getEmergencyCallHistory() {
+    final history = _callsRepo.callHistory;
+    return {
+      'totalCalls': history.length,
+      'missedCalls': history.where((c) => c.type == CallType.missed).length,
+      'emergencyOverrides': history.where((c) => c.type == CallType.emergencyOverride).length,
+      'calls': history.take(15).map((c) => {
+        'id': c.id,
+        'callerName': c.callerName,
+        'phoneNumber': c.phoneNumber,
+        'type': c.type.label,
+        'time': c.formattedTime,
+        'date': c.relativeDate,
+        'bypassedSilentMode': c.bypassedSilentMode,
+        'overrideReason': c.overrideReason,
+        'isImportant': c.isImportant,
+      }).toList(),
     };
   }
 }

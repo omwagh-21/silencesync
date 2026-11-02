@@ -112,5 +112,60 @@ void main() {
       expect(restored.relationshipTag, equals(vip.relationshipTag));
       expect(restored.isEnabled, isTrue);
     });
+
+    test('Call history logs incoming calls and detects important repeat callers', () async {
+      final repo = EmergencyCallsRepository();
+      await repo.initialize();
+      await repo.clearCallHistory();
+
+      const testPhone = '9876500000';
+      expect(repo.isImportantCaller(testPhone), isFalse);
+
+      // Process two calls
+      await repo.processIncomingCall(testPhone, callerName: 'Important Client');
+      await repo.processIncomingCall(testPhone, callerName: 'Important Client');
+
+      expect(repo.callHistory.isNotEmpty, isTrue);
+      expect(repo.callHistory.any((c) => c.phoneNumber == testPhone), isTrue);
+      expect(repo.isImportantCaller(testPhone), isTrue);
+    });
+
+    test('Missed calls during active silent mode are added to missedSilentAlerts', () async {
+      final repo = EmergencyCallsRepository();
+      await repo.initialize();
+      await repo.clearMissedSilentAlerts();
+      final engine = RuleEngineService();
+      await engine.initialize();
+      await engine.setManualOverride(SilenceMode.silent);
+
+      repo.setRepeatCallsEnabled(false);
+      repo.setMissedCallAlertsEnabled(true);
+
+      const caller = '5550199999';
+      await repo.processIncomingCall(caller, isAnswered: false);
+
+      expect(repo.missedSilentAlerts.any((a) => a.phoneNumber == caller), isTrue);
+      await engine.clearManualOverride();
+    });
+
+    test('Flip to Silence settings and rule engine integration work correctly', () async {
+      final repo = EmergencyCallsRepository();
+      await repo.initialize();
+      final engine = RuleEngineService();
+      await engine.initialize();
+
+      expect(repo.flipToSilenceEnabled, isTrue);
+      await repo.setFlipSilenceMode(SilenceMode.silent);
+      expect(repo.flipSilenceMode, equals(SilenceMode.silent));
+
+      // Simulate phone placed face-down on table
+      await engine.setFlipToSilence(true, mode: SilenceMode.silent);
+      expect(engine.flipRule, isNotNull);
+      expect(engine.currentEffectiveMode, equals(SilenceMode.silent));
+
+      // Simulate phone picked up
+      await engine.setFlipToSilence(false);
+      expect(engine.flipRule, isNull);
+    });
   });
 }

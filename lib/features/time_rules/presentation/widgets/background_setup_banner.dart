@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/spacing.dart';
 import '../../data/schedule_repository.dart';
 
 class BackgroundSetupBanner extends StatelessWidget {
@@ -21,17 +22,17 @@ class BackgroundSetupBanner extends StatelessWidget {
         margin: const EdgeInsets.only(bottom: 20),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         decoration: BoxDecoration(
-          color: isDark ? AppColors.darkCard : const Color(0xFFEDFBF4),
-          borderRadius: BorderRadius.circular(18),
+          color: isDark ? AppColors.darkCard : const Color(0xFFF0FDF4),
+          borderRadius: BorderRadius.circular(Spacing.radiusLg),
           border: Border.all(
-            color: isDark ? AppColors.accentGreen.withValues(alpha: 0.4) : const Color(0xFFB5EAD0),
+            color: isDark ? AppColors.success.withValues(alpha: 0.35) : const Color(0xFFBBF7D0),
             width: 1.2,
           ),
           boxShadow: [
             BoxShadow(
-              color: AppColors.accentGreen.withValues(alpha: 0.08),
+              color: isDark ? const Color(0x22000000) : const Color(0x0A0B1020),
               blurRadius: 10,
-              offset: const Offset(0, 4),
+              offset: const Offset(0, 3),
             ),
           ],
         ),
@@ -41,10 +42,10 @@ class BackgroundSetupBanner extends StatelessWidget {
               width: 38,
               height: 38,
               decoration: BoxDecoration(
-                color: AppColors.accentGreen.withValues(alpha: 0.15),
+                color: AppColors.success.withValues(alpha: isDark ? 0.20 : 0.14),
                 shape: BoxShape.circle,
               ),
-              child: const Icon(Icons.shield_rounded, color: AppColors.accentGreen, size: 20),
+              child: const Icon(Icons.shield_rounded, color: AppColors.success, size: 20),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -54,16 +55,17 @@ class BackgroundSetupBanner extends StatelessWidget {
                   Text(
                     'Background Protection Active',
                     style: TextStyle(
-                      color: isDark ? AppColors.darkTextPrimary : const Color(0xFF1E5B26),
+                      color: isDark ? AppColors.darkTextPrimary : const Color(0xFF14532D),
                       fontSize: 13.5,
                       fontWeight: FontWeight.w700,
+                      letterSpacing: -0.1,
                     ),
                   ),
                   const SizedBox(height: 1),
                   Text(
                     'Routines trigger reliably even when screen is locked.',
                     style: TextStyle(
-                      color: isDark ? AppColors.darkTextSecondary : const Color(0xFF2E7D32),
+                      color: isDark ? AppColors.darkTextSecondary : const Color(0xFF166534),
                       fontSize: 11.5,
                     ),
                   ),
@@ -73,13 +75,13 @@ class BackgroundSetupBanner extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               decoration: BoxDecoration(
-                color: AppColors.accentGreen.withValues(alpha: 0.15),
+                color: AppColors.success.withValues(alpha: isDark ? 0.20 : 0.15),
                 borderRadius: BorderRadius.circular(8),
               ),
               child: const Text(
                 'ACTIVE',
                 style: TextStyle(
-                  color: AppColors.accentGreen,
+                  color: AppColors.success,
                   fontWeight: FontWeight.w800,
                   fontSize: 10,
                   letterSpacing: 0.6,
@@ -96,17 +98,17 @@ class BackgroundSetupBanner extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 20),
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: isDark ? AppColors.darkCard : const Color(0xFFFFF7ED),
-        borderRadius: BorderRadius.circular(20),
+        color: isDark ? const Color(0xFF1F1710) : const Color(0xFFFFF7ED),
+        borderRadius: BorderRadius.circular(Spacing.radiusLg),
         border: Border.all(
-          color: isDark ? AppColors.warningOrange.withValues(alpha: 0.4) : const Color(0xFFFFDBB5),
-          width: 1.3,
+          color: isDark ? const Color(0xFF78350F) : const Color(0xFFFED7AA),
+          width: 1.2,
         ),
-        boxShadow: const [
+        boxShadow: [
           BoxShadow(
-            color: Color(0x10FF9800),
-            blurRadius: 12,
-            offset: Offset(0, 5),
+            color: isDark ? const Color(0x33000000) : const Color(0x0A0B1020),
+            blurRadius: 14,
+            offset: const Offset(0, 4),
           ),
         ],
       ),
@@ -119,12 +121,12 @@ class BackgroundSetupBanner extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(9),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFFF9800).withValues(alpha: 0.18),
+                  color: AppColors.warning.withValues(alpha: isDark ? 0.22 : 0.15),
                   shape: BoxShape.circle,
                 ),
                 child: const Icon(
                   Icons.battery_alert_rounded,
-                  color: Color(0xFFD96B00),
+                  color: AppColors.warning,
                   size: 22,
                 ),
               ),
@@ -139,9 +141,10 @@ class BackgroundSetupBanner extends StatelessWidget {
                           child: Text(
                             'Enable Background Protection',
                             style: TextStyle(
-                              color: isDark ? AppColors.darkTextPrimary : const Color(0xFF7C3300),
+                              color: isDark ? const Color(0xFFFDE68A) : const Color(0xFF92400E),
                               fontWeight: FontWeight.w700,
                               fontSize: 15,
+                              letterSpacing: -0.2,
                             ),
                           ),
                         ),
@@ -149,7 +152,7 @@ class BackgroundSetupBanner extends StatelessWidget {
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                           decoration: BoxDecoration(
-                            color: const Color(0xFFD96B00),
+                            color: AppColors.warning,
                             borderRadius: BorderRadius.circular(8),
                           ),
                           child: Text(
@@ -168,9 +171,9 @@ class BackgroundSetupBanner extends StatelessWidget {
                     Text(
                       'To guarantee silence routines trigger on mobile even when your screen is locked or SilenceSync is closed, configure:',
                       style: TextStyle(
-                        color: isDark ? AppColors.darkTextSecondary : const Color(0xFF9E4B0E),
+                        color: isDark ? const Color(0xFFD1D5DB) : const Color(0xFF78350F),
                         fontSize: 12,
-                        height: 1.35,
+                        height: 1.4,
                       ),
                     ),
                   ],
@@ -186,9 +189,9 @@ class BackgroundSetupBanner extends StatelessWidget {
               if (!status.hasDndAccess)
                 FilledButton.tonalIcon(
                   style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFFFFE0B2),
-                    foregroundColor: const Color(0xFF8C3B00),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    backgroundColor: isDark ? const Color(0xFF2E2419) : const Color(0xFFFFEDD5),
+                    foregroundColor: isDark ? const Color(0xFFFDE68A) : const Color(0xFF9A3412),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Spacing.radiusSm)),
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   ),
                   onPressed: () => repository.requestDndAccess(),
@@ -198,9 +201,9 @@ class BackgroundSetupBanner extends StatelessWidget {
               if (!status.isBatteryOptimizationIgnored)
                 FilledButton.tonalIcon(
                   style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFFFFF0D4),
-                    foregroundColor: const Color(0xFF944502),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    backgroundColor: isDark ? const Color(0xFF2E2419) : const Color(0xFFFFEDD5),
+                    foregroundColor: isDark ? const Color(0xFFFDE68A) : const Color(0xFF9A3412),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Spacing.radiusSm)),
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   ),
                   onPressed: () => repository.requestIgnoreBatteryOptimizations(),
@@ -210,9 +213,9 @@ class BackgroundSetupBanner extends StatelessWidget {
               if (!status.canScheduleExactAlarms)
                 FilledButton.tonalIcon(
                   style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFFFFECB3),
-                    foregroundColor: const Color(0xFF7A4A00),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    backgroundColor: isDark ? const Color(0xFF2E2419) : const Color(0xFFFFEDD5),
+                    foregroundColor: isDark ? const Color(0xFFFDE68A) : const Color(0xFF9A3412),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Spacing.radiusSm)),
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   ),
                   onPressed: () => repository.requestExactAlarmPermission(),
@@ -222,9 +225,9 @@ class BackgroundSetupBanner extends StatelessWidget {
               if (!status.hasNotificationPermission)
                 FilledButton.tonalIcon(
                   style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFFFFE0B2),
-                    foregroundColor: const Color(0xFF8C3B00),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    backgroundColor: isDark ? const Color(0xFF2E2419) : const Color(0xFFFFEDD5),
+                    foregroundColor: isDark ? const Color(0xFFFDE68A) : const Color(0xFF9A3412),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Spacing.radiusSm)),
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   ),
                   onPressed: () => repository.requestNotificationPermission(),
@@ -234,9 +237,9 @@ class BackgroundSetupBanner extends StatelessWidget {
               if (!status.hasLocationPermission)
                 FilledButton.tonalIcon(
                   style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFFEEF2FF),
-                    foregroundColor: AppColors.primary,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    backgroundColor: isDark ? const Color(0xFF1E2842) : const Color(0xFFEEF2FF),
+                    foregroundColor: AppColors.primaryLight,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Spacing.radiusSm)),
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   ),
                   onPressed: () => repository.requestLocationPermission(),
