@@ -129,14 +129,20 @@ void main() {
       expect(repo.currentUser?.displayName, equals('Google User'));
     });
 
-    test('signs in as guest and produces guest session', () async {
+    test('signs in as guest and produces guest session with isGuest true', () async {
       final repo = AuthRepository();
       await repo.initialize();
+
+      expect(repo.isGuest, isFalse);
 
       final guest = await repo.signInAsGuest();
       expect(repo.isAuthenticated, isTrue);
       expect(guest.isAnonymous, isTrue);
+      expect(repo.isGuest, isTrue);
       expect(guest.displayName, equals('Guest User'));
+
+      await repo.signOut();
+      expect(repo.isGuest, isFalse);
     });
   });
 }

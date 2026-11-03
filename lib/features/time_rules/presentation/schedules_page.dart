@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/guest_guard_dialog.dart';
 import '../../calls/presentation/emergency_calls_page.dart';
 import '../../contacts/presentation/contacts_page.dart';
 import '../../location/presentation/geofences_page.dart';
@@ -33,13 +34,20 @@ class _SchedulesPageState extends State<SchedulesPage> {
   late int _activeTab;
   int _selectedTimelineDay = 0; // 0 = All Days, 1 = Mon ... 7 = Sun
 
-  void _selectTab(int index) {
-    if (widget.isGuest && (index == 2 || index == 3)) {
-      showDialog<void>(context: context, builder: (context) => AlertDialog(
-        title: const Text('Sign in required'),
-        content: const Text('Sign in for free to use Calls and Geofences.'),
-        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('OK'))],
-      ));
+  void _selectTab(int index) async {
+    if (widget.isGuest && index != 0 && index != 1) {
+      final moduleNames = {
+        2: 'Geofences & Monitored Locations',
+        3: 'Emergency Calls & VIP Safeguards',
+        4: 'Contact Rules',
+        5: 'Rule Engine & Priority Stack',
+        6: 'AI Timetable Scanner',
+      };
+      final moduleName = moduleNames[index] ?? 'this feature';
+      final loggedIn = await showGuestLoginPrompt(context, moduleName: moduleName);
+      if (loggedIn && mounted) {
+        setState(() => _activeTab = index);
+      }
       return;
     }
     setState(() => _activeTab = index);
@@ -149,7 +157,7 @@ class _SchedulesPageState extends State<SchedulesPage> {
                         icon: Icons.schedule_rounded,
                         isSelected: _activeTab == 0,
                         accentColor: AppColors.primary,
-                        onTap: () => setState(() => _activeTab = 0),
+                        onTap: () => _selectTab(0),
                       ),
                       const SizedBox(width: 8),
                       _CategoryTab(
@@ -173,7 +181,7 @@ class _SchedulesPageState extends State<SchedulesPage> {
                         icon: Icons.phonelink_ring_rounded,
                         isSelected: _activeTab == 3,
                         accentColor: const Color(0xFFE11D48),
-                        onTap: () => setState(() => _activeTab = 3),
+                        onTap: () => _selectTab(3),
                       ),
                       const SizedBox(width: 8),
                       _CategoryTab(
@@ -181,7 +189,7 @@ class _SchedulesPageState extends State<SchedulesPage> {
                         icon: Icons.contacts_rounded,
                         isSelected: _activeTab == 4,
                         accentColor: const Color(0xFF0F766E),
-                        onTap: () => setState(() => _activeTab = 4),
+                        onTap: () => _selectTab(4),
                       ),
                       const SizedBox(width: 8),
                       _CategoryTab(
@@ -189,7 +197,7 @@ class _SchedulesPageState extends State<SchedulesPage> {
                         icon: Icons.account_tree_rounded,
                         isSelected: _activeTab == 5,
                         accentColor: AppColors.infoBlue,
-                        onTap: () => setState(() => _activeTab = 5),
+                        onTap: () => _selectTab(5),
                       ),
                       const SizedBox(width: 8),
                       _CategoryTab(
@@ -197,7 +205,7 @@ class _SchedulesPageState extends State<SchedulesPage> {
                         icon: Icons.auto_awesome_rounded,
                         isSelected: _activeTab == 6,
                         accentColor: AppColors.secondary,
-                        onTap: () => setState(() => _activeTab = 6),
+                        onTap: () => _selectTab(6),
                       ),
                     ],
                   ),
@@ -229,7 +237,7 @@ class _SchedulesPageState extends State<SchedulesPage> {
 
                                   // AI Timetable Ingestion Quick Banner
                                   _AiTimetableQuickBanner(
-                                    onTap: () => setState(() => _activeTab = 6),
+                                    onTap: () => _selectTab(6),
                                   ),
                                   const SizedBox(height: 20),
 

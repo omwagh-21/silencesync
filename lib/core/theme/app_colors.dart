@@ -12,6 +12,7 @@ class AppColors {
   static const Color darkSecondaryBg = Color(0xFF11182B);     // Secondary background
   static const Color darkCard = Color(0xFF17213A);             // Card background
   static const Color darkCardElevated = Color(0xFF1D2945);     // Elevated surface
+  static const Color darkElevated = Color(0xFF1D2945);         // Elevated surface alias
   static const Color darkBorder = Color(0xFF29344D);           // Divider / border
   static const Color darkInputFill = Color(0xFF121B30);        // Input fill
   static const Color darkTextPrimary = Color(0xFFF8FAFC);      // Main text

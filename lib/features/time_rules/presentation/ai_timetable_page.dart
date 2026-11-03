@@ -609,7 +609,7 @@ class _AiTimetablePageState extends State<AiTimetablePage>
           _buildViewfinderCorners(),
 
           // Optical Laser Scanning Beam Animation
-          if (_isAnalyzing)
+          if (_isAnalyzing) ...[
             AnimatedBuilder(
               animation: _scanAnimation,
               builder: (context, _) {
@@ -633,6 +633,36 @@ class _AiTimetablePageState extends State<AiTimetablePage>
                 );
               },
             ),
+            Positioned(
+              top: 44,
+              left: 12,
+              right: 12,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.82),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _analysisStatus.isNotEmpty ? _analysisStatus : 'Processing document...',
+                      style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 4),
+                    LinearProgressIndicator(
+                      value: _analysisProgress > 0 ? _analysisProgress : null,
+                      backgroundColor: Colors.white24,
+                      color: AppColors.cyanAccent,
+                      minHeight: 2,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
 
           // Top Info Pill
           Positioned(

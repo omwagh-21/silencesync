@@ -15,6 +15,7 @@ import '../../time_rules/presentation/widgets/background_setup_banner.dart';
 import '../../ai_assistant/presentation/ai_assistant_page.dart';
 import '../../calls/presentation/emergency_calls_page.dart';
 import '../../calls/data/emergency_calls_repository.dart';
+import '../../../core/widgets/guest_guard_dialog.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -46,7 +47,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _repository.dispose();
     super.dispose();
   }
 
@@ -59,7 +59,46 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
   }
 
-  void _navigateToTab(int tabIndex, [int subTab = 0]) {
+  void _navigateToTab(int tabIndex, [int subTab = 0]) async {
+    if (_authRepository.isGuest) {
+      if (tabIndex == 1 && subTab != 0 && subTab != 1) {
+        final moduleNames = {
+          2: 'Geofences & Monitored Locations',
+          3: 'Emergency Calls & VIP Safeguards',
+          4: 'Contact Rules',
+          5: 'Rule Engine & Priority Stack',
+          6: 'AI Timetable Scanner',
+        };
+        final name = moduleNames[subTab] ?? 'this feature';
+        final loggedIn = await showGuestLoginPrompt(context, moduleName: name);
+        if (loggedIn && mounted) {
+          setState(() {
+            _schedulesInitialTab = subTab;
+            _currentTabIndex = tabIndex;
+          });
+        }
+        return;
+      } else if (tabIndex == 2) {
+        final loggedIn = await showGuestLoginPrompt(context, moduleName: 'Emergency Calls & Safeguards');
+        if (loggedIn && mounted) {
+          setState(() => _currentTabIndex = 2);
+        }
+        return;
+      } else if (tabIndex == 3) {
+        final loggedIn = await showGuestLoginPrompt(context, moduleName: 'AI Assistant');
+        if (loggedIn && mounted) {
+          setState(() => _currentTabIndex = 3);
+        }
+        return;
+      } else if (tabIndex == 4) {
+        final loggedIn = await showGuestLoginPrompt(context, moduleName: 'Activity History');
+        if (loggedIn && mounted) {
+          setState(() => _currentTabIndex = 4);
+        }
+        return;
+      }
+    }
+
     setState(() {
       _schedulesInitialTab = subTab;
       _currentTabIndex = tabIndex;
@@ -98,9 +137,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 onNavigateToTab: _navigateToTab,
               ),
               SchedulesPage(
-                key: ValueKey(_schedulesInitialTab),
+                key: ValueKey('${_schedulesInitialTab}_${_authRepository.isGuest}'),
                 repository: _repository,
                 initialTabIndex: _schedulesInitialTab,
+                isGuest: _authRepository.isGuest,
               ),
               const EmergencyCallsPage(showAppBar: true),
               AiAssistantPage(
@@ -121,9 +161,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           ),
           bottomNavigationBar: NavigationBar(
             selectedIndex: _currentTabIndex >= 4 ? 4 : _currentTabIndex,
-            onDestinationSelected: (idx) {
+            onDestinationSelected: (idx) async {
               if (idx == 4) {
                 _showMoreMenu(context);
+              } else if (_authRepository.isGuest && (idx == 2 || idx == 3)) {
+                final name = idx == 2 ? 'Emergency Calls & Safeguards' : 'AI Assistant';
+                final loggedIn = await showGuestLoginPrompt(context, moduleName: name);
+                if (loggedIn && mounted) {
+                  setState(() => _currentTabIndex = idx);
+                }
               } else {
                 setState(() => _currentTabIndex = idx);
               }
@@ -192,9 +238,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               title: const Text('Activity history'),
               subtitle: const Text('Review recent sound changes'),
               trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: () {
+              onTap: () async {
                 Navigator.pop(sheetContext);
-                setState(() => _currentTabIndex = 4);
+                if (_authRepository.isGuest) {
+                  final loggedIn = await showGuestLoginPrompt(context, moduleName: 'Activity History');
+                  if (loggedIn && mounted) {
+                    setState(() => _currentTabIndex = 4);
+                  }
+                } else {
+                  setState(() => _currentTabIndex = 4);
+                }
               },
             ),
             ListTile(
@@ -431,6 +484,54 @@ class _HomeDashboardTab extends StatelessWidget {
 
           // Background setup & battery protection banner
           BackgroundSetupBanner(repository: repository),
+          if (authRepository.isGuest) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: isDark ? const Color(0xFF451A03).withValues(alpha: 0.35) : const Color(0xFFFFF7ED),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: isDark ? const Color(0xFF7C2D12).withValues(alpha: 0.5) : const Color(0xFFFFEDD5),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.lock_person_outlined,
+                    color: isDark ? const Color(0xFFFB923C) : const Color(0xFFEA580C),
+                    size: 20,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Guest Mode: Schedules & Meetings active. Sign in to unlock all modules.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: isDark ? const Color(0xFFFED7AA) : const Color(0xFF9A3412),
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      foregroundColor: isDark ? const Color(0xFFFB923C) : const Color(0xFFEA580C),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const LoginScreen(),
+                        ),
+                      );
+                    },
+                    child: const Text('Log In', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12)),
+                  ),
+                ],
+              ),
+            ),
+          ],
 
           // Prominent Hero Sound Profile Card
           _SoundProfileCard(
@@ -770,7 +871,7 @@ class _HomeDashboardTab extends StatelessWidget {
                   foregroundColor: AppColors.primary,
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                 ),
-                onPressed: () => onNavigateToTab(3),
+                onPressed: () => onNavigateToTab(4),
                 child: const Text('View history', style: TextStyle(fontWeight: FontWeight.w700)),
               ),
             ],
@@ -1212,99 +1313,6 @@ class _AiAssistantQuickCard extends StatelessWidget {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// SUMMARY CARD
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _SummaryCard extends StatelessWidget {
-  final String title;
-  final String count;
-  final String subtitle;
-  final IconData icon;
-  final Color accentColor;
-  final VoidCallback onTap;
-
-  const _SummaryCard({
-    required this.title,
-    required this.count,
-    required this.subtitle,
-    required this.icon,
-    required this.accentColor,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    return Material(
-      color: isDark ? AppColors.darkCard : Colors.white,
-      borderRadius: BorderRadius.circular(18),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
-        child: Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(
-              color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: isDark ? const Color(0x1F000000) : const Color(0x0617213A),
-                blurRadius: 8,
-                offset: const Offset(0, 3),
-              ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: accentColor.withValues(alpha: isDark ? 0.25 : 0.12),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(icon, color: accentColor, size: 18),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                title,
-                style: TextStyle(
-                  color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                count,
-                style: TextStyle(
-                  color: accentColor,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                subtitle,
-                style: TextStyle(
-                  color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
-                  fontSize: 11,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // ROUTINE TILE

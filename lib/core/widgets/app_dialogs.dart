@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
 import '../theme/spacing.dart';
-import 'app_buttons.dart';
 
 /// AppConfirmationDialog: Standard modal dialog with icon, title, description, and cancel/confirm buttons.
 class AppConfirmationDialog extends StatelessWidget {

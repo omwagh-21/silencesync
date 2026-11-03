@@ -39,6 +39,7 @@ class AuthRepository extends ChangeNotifier {
 
   UserModel? get currentUser => _currentUser;
   bool get isAuthenticated => _currentUser != null;
+  bool get isGuest => _currentUser?.isAnonymous ?? false;
   bool get isLoading => _isLoading;
   PendingRegistrationInfo? get pendingRegistration => _pendingRegistration;
 
