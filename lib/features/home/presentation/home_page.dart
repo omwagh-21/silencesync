@@ -468,44 +468,32 @@ class _HomeDashboardTab extends StatelessWidget {
           ),
           const SizedBox(height: 14),
 
-          // Priority Level 1: Emergency & VIP Calls Feature Card
+          // Priority Level 1: Emergency & VIP Calls Safeguard Telemetry Bar
           Container(
-            padding: const EdgeInsets.all(18),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
             decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: isDark
-                    ? [const Color(0xFF2A1215), const Color(0xFF38151B)]
-                    : [const Color(0xFFFFF1F2), const Color(0xFFFFE4E6)],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              borderRadius: BorderRadius.circular(20),
+              color: isDark ? AppColors.darkCard : Colors.white,
+              borderRadius: BorderRadius.circular(16),
               border: Border.all(
-                color: isDark ? const Color(0xFF4C1D24) : const Color(0xFFFECDD3),
+                color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+                width: 1,
               ),
             ),
             child: InkWell(
               onTap: () => onNavigateToTab(2),
-              borderRadius: BorderRadius.circular(20),
+              borderRadius: BorderRadius.circular(16),
               child: Row(
                 children: [
                   Container(
-                    width: 48,
-                    height: 48,
+                    width: 38,
+                    height: 38,
                     decoration: BoxDecoration(
-                      color: const Color(0xFFE11D48),
-                      borderRadius: BorderRadius.circular(14),
-                      boxShadow: [
-                        BoxShadow(
-                          color: const Color(0xFFE11D48).withValues(alpha: 0.35),
-                          blurRadius: 10,
-                          offset: const Offset(0, 3),
-                        ),
-                      ],
+                      color: const Color(0xFFE11D48).withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(10),
                     ),
-                    child: const Icon(Icons.phone_in_talk_rounded, color: Colors.white, size: 24),
+                    child: const Icon(Icons.security_rounded, color: Color(0xFFE11D48), size: 20),
                   ),
-                  const SizedBox(width: 14),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -513,28 +501,28 @@ class _HomeDashboardTab extends StatelessWidget {
                         Row(
                           children: [
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                               decoration: BoxDecoration(
-                                color: const Color(0xFFE11D48).withValues(alpha: 0.15),
-                                borderRadius: BorderRadius.circular(6),
+                                color: const Color(0xFFE11D48).withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(4),
                               ),
                               child: const Text(
                                 'PRIORITY 1',
                                 style: TextStyle(
                                   color: Color(0xFFE11D48),
-                                  fontSize: 10,
+                                  fontSize: 9.5,
                                   fontWeight: FontWeight.w800,
-                                  letterSpacing: 0.5,
+                                  letterSpacing: 0.6,
                                 ),
                               ),
                             ),
-                            const SizedBox(width: 6),
+                            const SizedBox(width: 8),
                             Flexible(
                               child: Text(
-                                'Emergency Call Ringing',
+                                'Emergency Call Safeguards',
                                 style: TextStyle(
-                                  color: isDark ? AppColors.darkTextPrimary : const Color(0xFF9F1239),
-                                  fontSize: 14,
+                                  color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                                  fontSize: 13.5,
                                   fontWeight: FontWeight.w700,
                                 ),
                                 overflow: TextOverflow.ellipsis,
@@ -544,9 +532,9 @@ class _HomeDashboardTab extends StatelessWidget {
                         ),
                         const SizedBox(height: 3),
                         Text(
-                          '${callsRepository.vipContacts.where((v) => v.isEnabled).length} VIP contacts · Repeat caller override active',
+                          '${callsRepository.vipContacts.where((v) => v.isEnabled).length} VIP contacts · Repeat caller bypass enabled',
                           style: TextStyle(
-                            color: isDark ? AppColors.darkTextSecondary : const Color(0xFFBE123C),
+                            color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
                             fontSize: 11.5,
                           ),
                         ),
@@ -555,63 +543,133 @@ class _HomeDashboardTab extends StatelessWidget {
                   ),
                   Icon(
                     Icons.chevron_right_rounded,
-                    color: isDark ? AppColors.darkTextSecondary : const Color(0xFFE11D48),
+                    color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                    size: 20,
                   ),
                 ],
               ),
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
 
-          // Summary Cards: Schedules, Saved Locations, Upcoming Meetings
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final cardWidth = (constraints.maxWidth - 10) / 2;
-              final cards = [
-                _SummaryCard(
-                  title: 'Schedules',
-                  count: '${schedules.where((s) => s.isEnabled).length} Active',
-                  subtitle: '${schedules.length} routines',
-                  icon: Icons.alarm_rounded,
-                  accentColor: AppColors.primary,
-                  onTap: () => onNavigateToSchedules(0),
-                ),
-                _SummaryCard(
-                  title: 'Locations',
-                  count: '${locations.where((l) => l.isEnabled).length} Zones',
-                  subtitle: '${locations.length} geofences',
-                  icon: Icons.place_rounded,
-                  accentColor: AppColors.accentGreen,
-                  onTap: () => onNavigateToSchedules(2),
-                ),
-                _SummaryCard(
-                  title: 'Meetings',
-                  count: 'Auto-Sync',
-                  subtitle: 'Calendar active',
-                  icon: Icons.calendar_month_rounded,
-                  accentColor: AppColors.violetAccent,
-                  onTap: () => onNavigateToSchedules(1),
-                ),
-              ];
-              if (constraints.maxWidth < 410) {
-                return Wrap(
-                  spacing: 10,
-                  runSpacing: 10,
-                  children: cards.map((card) => SizedBox(
-                    width: cardWidth,
-                    child: card,
-                  )).toList(),
-                );
-              }
-              return Row(
+          // Horizontal KPI Metrics Dock (Product-Level Dashboard pattern)
+          Container(
+            decoration: BoxDecoration(
+              color: isDark ? AppColors.darkCard : Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+                width: 1,
+              ),
+            ),
+            child: IntrinsicHeight(
+              child: Row(
                 children: [
-                  for (var i = 0; i < cards.length; i++) ...[
-                    if (i > 0) const SizedBox(width: 10),
-                    Expanded(child: cards[i]),
-                  ],
+                  Expanded(
+                    child: InkWell(
+                      onTap: () => onNavigateToSchedules(0),
+                      borderRadius: const BorderRadius.horizontal(left: Radius.circular(16)),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
+                        child: Column(
+                          children: [
+                            Text(
+                              '${schedules.where((s) => s.isEnabled).length}',
+                              style: TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.w800,
+                                color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'ROUTINES',
+                              style: TextStyle(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.6,
+                                color: isDark ? AppColors.darkTextMuted : AppColors.textMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  VerticalDivider(
+                    width: 1,
+                    thickness: 1,
+                    color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+                  ),
+                  Expanded(
+                    child: InkWell(
+                      onTap: () => onNavigateToSchedules(2),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
+                        child: Column(
+                          children: [
+                            Text(
+                              '${locations.where((l) => l.isEnabled).length}',
+                              style: TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.w800,
+                                color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'GEOFENCES',
+                              style: TextStyle(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.6,
+                                color: isDark ? AppColors.darkTextMuted : AppColors.textMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  VerticalDivider(
+                    width: 1,
+                    thickness: 1,
+                    color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+                  ),
+                  Expanded(
+                    child: InkWell(
+                      onTap: () => onNavigateToSchedules(1),
+                      borderRadius: const BorderRadius.horizontal(right: Radius.circular(16)),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
+                        child: Column(
+                          children: [
+                            Text(
+                              'Sync',
+                              style: TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.w800,
+                                color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'CALENDAR',
+                              style: TextStyle(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.6,
+                                color: isDark ? AppColors.darkTextMuted : AppColors.textMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
                 ],
-              );
-            },
+              ),
+            ),
           ),
           const SizedBox(height: 20),
 

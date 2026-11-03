@@ -841,137 +841,21 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
       final picked = await picker.pickImage(source: source, imageQuality: 90);
       if (picked == null || !mounted) return;
 
-      // Show loading dialog
-      showDialog(
-        context: context,
-        barrierDismissible: false,
-        builder: (dialogCtx) => Dialog(
-          backgroundColor: isDark ? AppColors.darkCard : Colors.white,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const SizedBox(
-                  width: 44,
-                  height: 44,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 3.5,
-                    valueColor: AlwaysStoppedAnimation<Color>(AppColors.violetAccent),
-                  ),
-                ),
-                const SizedBox(height: 20),
-                Text(
-                  'Analyzing Timetable Image',
-                  style: TextStyle(
-                    color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
-                    fontSize: 16.5,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Preprocessing image, running OCR, and extracting schedule routines...',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
-                    fontSize: 13,
-                    height: 1.35,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-
       final bytes = await picked.readAsBytes();
-      final result = await _aiService.uploadAndAnalyzeTimetable(
+      _scrollToBottom();
+      await _aiService.sendImageMessage(
         bytes: bytes,
         filename: picked.name,
+        message: 'Analyze this timetable/document and detect any class or meeting schedules.',
       );
-
-      if (!mounted) return;
-      Navigator.of(context, rootNavigator: true).pop(); // dismiss loading dialog
-
-      final schedules = (result['schedules'] as List?) ?? [];
-      if (schedules.isEmpty) {
-        final raw = result['rawText']?.toString() ?? '';
-        showDialog(
-          context: context,
-          builder: (alertCtx) => AlertDialog(
-            backgroundColor: isDark ? AppColors.darkCard : Colors.white,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-            title: const Text('No Clear Routines Found'),
-            content: Text(
-              raw.isNotEmpty
-                  ? 'OCR Text detected:\n"$raw"\n\nCould not extract definite times. You can paste and adjust it directly in the text scheduler.'
-                  : 'Could not read text from this image. Please ensure the timetable is well-lit and legible.',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(alertCtx).pop(),
-                child: const Text('Close'),
-              ),
-              FilledButton(
-                onPressed: () {
-                  Navigator.of(alertCtx).pop();
-                  _showUploadTimetableModal(context, isDark);
-                },
-                child: const Text('Open Text Scheduler'),
-              ),
-            ],
-          ),
-        );
-        return;
-      }
-
-      _showParsedSchedulesPreviewSheet(result, isDark);
+      _scrollToBottom();
     } catch (e) {
       if (!mounted) return;
-      // Close dialog if still open
-      Navigator.of(context, rootNavigator: true).pop();
-
-      showDialog(
-        context: context,
-        builder: (errCtx) => AlertDialog(
-          backgroundColor: isDark ? AppColors.darkCard : Colors.white,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-          title: Row(
-            children: const [
-              Icon(Icons.info_outline_rounded, color: AppColors.violetAccent, size: 24),
-              SizedBox(width: 10),
-              Text('Python Server Offline', style: TextStyle(fontSize: 17)),
-            ],
-          ),
-          content: Text(
-            'Timetable image OCR and vision analysis requires the free local Python AI backend.\n\n'
-            'To enable image scanning:\n'
-            '1. Start the server on your PC:\n'
-            '   python -m python_ai.main\n\n'
-            '2. In the meantime, you can schedule your timetable instantly using text presets or by typing your class hours.',
-            style: TextStyle(
-              color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
-              fontSize: 13.5,
-              height: 1.4,
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(errCtx).pop(),
-              child: const Text('Dismiss'),
-            ),
-            FilledButton.icon(
-              icon: const Icon(Icons.edit_note_rounded, size: 18),
-              label: const Text('Paste Timetable Text'),
-              style: FilledButton.styleFrom(backgroundColor: AppColors.violetAccent),
-              onPressed: () {
-                Navigator.of(errCtx).pop();
-                _showUploadTimetableModal(context, isDark);
-              },
-            ),
-          ],
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Failed to load image: $e'),
+          backgroundColor: AppColors.errorRed,
+          behavior: SnackBarBehavior.floating,
         ),
       );
     }
@@ -1698,6 +1582,67 @@ class _MessageBubble extends StatelessWidget {
         crossAxisAlignment:
             isUser ? CrossAxisAlignment.end : CrossAxisAlignment.start,
         children: [
+          // Visual Image Preview Thumbnail (if message has an attached image)
+          if (message.imageBytes != null)
+            Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              constraints: BoxConstraints(
+                maxWidth: MediaQuery.of(context).size.width * 0.78,
+                maxHeight: 220,
+              ),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+                  width: 1,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.12),
+                    blurRadius: 10,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Stack(
+                children: [
+                  Image.memory(
+                    message.imageBytes!,
+                    fit: BoxFit.cover,
+                    width: double.infinity,
+                  ),
+                  if (message.imageFileName != null)
+                    Positioned(
+                      bottom: 8,
+                      left: 8,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.75),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.document_scanner_rounded, color: Colors.white, size: 12),
+                            const SizedBox(width: 4),
+                            Text(
+                              message.imageFileName!,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+
           Container(
             constraints: BoxConstraints(
               maxWidth: MediaQuery.of(context).size.width * 0.78,
@@ -1756,7 +1701,7 @@ class _MessageBubble extends StatelessWidget {
             ),
           ),
 
-          // Action buttons for confirmation
+          // Structured Action / Confirmation Bar
           if (message.confirmationRequired && onConfirm != null)
             Padding(
               padding: const EdgeInsets.only(top: 8, left: 4),
@@ -1771,7 +1716,7 @@ class _MessageBubble extends StatelessWidget {
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                     ),
                     icon: const Icon(Icons.check_circle_rounded, size: 16),
-                    label: const Text('Confirm', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                    label: const Text('Confirm & Save All', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                     onPressed: onConfirm,
                   ),
                   const SizedBox(width: 8),
@@ -1788,6 +1733,35 @@ class _MessageBubble extends StatelessWidget {
                       onPressed: onCancel,
                     ),
                 ],
+              ),
+            ),
+
+          // Action Executed Feedback Pill
+          if (message.actionExecuted)
+            Padding(
+              padding: const EdgeInsets.only(top: 6, left: 4),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF10B981).withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.3)),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.check_circle_rounded, color: Color(0xFF10B981), size: 13),
+                    SizedBox(width: 5),
+                    Text(
+                      'Routines Saved & Activated in Schedules',
+                      style: TextStyle(
+                        color: Color(0xFF10B981),
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
 

@@ -67,6 +67,8 @@ class ChatMessage {
   final bool confirmationRequired;
   final Map<String, dynamic>? pendingAction;
   final bool actionExecuted;
+  final Uint8List? imageBytes;
+  final String? imageFileName;
 
   const ChatMessage({
     required this.text,
@@ -77,6 +79,8 @@ class ChatMessage {
     this.confirmationRequired = false,
     this.pendingAction,
     this.actionExecuted = false,
+    this.imageBytes,
+    this.imageFileName,
   });
 
   ChatMessage copyWith({
@@ -86,6 +90,8 @@ class ChatMessage {
     bool? confirmationRequired,
     Map<String, dynamic>? pendingAction,
     bool? actionExecuted,
+    Uint8List? imageBytes,
+    String? imageFileName,
   }) {
     return ChatMessage(
       text: text ?? this.text,
@@ -96,6 +102,8 @@ class ChatMessage {
       confirmationRequired: confirmationRequired ?? this.confirmationRequired,
       pendingAction: pendingAction ?? this.pendingAction,
       actionExecuted: actionExecuted ?? this.actionExecuted,
+      imageBytes: imageBytes ?? this.imageBytes,
+      imageFileName: imageFileName ?? this.imageFileName,
     );
   }
 }
@@ -299,23 +307,130 @@ class AiAssistantService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Send an image with an optional question/instruction to the offline AI
+  Future<void> sendImageMessage({
+    required Uint8List bytes,
+    required String filename,
+    String message = '',
+  }) async {
+    final userText = message.trim().isEmpty ? 'Analyze this image / timetable' : message.trim();
+
+    // 1. Add user message with image thumbnail attached
+    _messages.add(ChatMessage(
+      text: userText,
+      isUser: true,
+      timestamp: DateTime.now(),
+      imageBytes: bytes,
+      imageFileName: filename,
+    ));
+    notifyListeners();
+
+    // 2. Add loading placeholder for AI
+    _messages.add(ChatMessage(
+      text: '',
+      isUser: false,
+      timestamp: DateTime.now(),
+      isLoading: true,
+    ));
+    notifyListeners();
+
+    try {
+      final userId = AuthRepository().currentUser?.id ?? 'local_user';
+      final uri = Uri.parse('$_backendUrl/chat/image');
+      final request = http.MultipartRequest('POST', uri);
+
+      final lower = filename.toLowerCase();
+      String subType = 'jpeg';
+      if (lower.endsWith('.png')) {
+        subType = 'png';
+      } else if (lower.endsWith('.webp')) {
+        subType = 'webp';
+      }
+
+      request.fields['userId'] = userId;
+      request.fields['sessionId'] = _sessionId;
+      request.fields['message'] = userText;
+      request.fields['existingSchedules'] = jsonEncode(
+        _scheduleRepo.schedules.map((s) => s.toJson()).toList(),
+      );
+
+      request.files.add(
+        http.MultipartFile.fromBytes(
+          'file',
+          bytes,
+          filename: filename,
+          contentType: MediaType('image', subType),
+        ),
+      );
+
+      final streamedResponse = await request.send().timeout(const Duration(seconds: 45));
+      final response = await http.Response.fromStream(streamedResponse);
+
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        final data = jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+        final botText = data['botResponse'] as String? ?? 'Image analyzed successfully.';
+        final confirmationRequired = data['confirmationRequired'] == true;
+        final action = data['action'] as Map<String, dynamic>?;
+
+        if (action != null && action['type'] != null && action['type'] != 'none' && !confirmationRequired) {
+          await _executeBackendAction(action);
+        }
+
+        _replaceLastLoading(
+          botText,
+          confirmationRequired: confirmationRequired,
+          pendingAction: action,
+        );
+        _isAvailable = true;
+        _isServerOnline = true;
+        notifyListeners();
+        return;
+      } else {
+        throw Exception('Server returned ${response.statusCode}: ${response.body}');
+      }
+    } catch (e) {
+      debugPrint('sendImageMessage error: $e');
+      final fallbackResponse = '📷 **Image Attached: $filename**\n\n'
+          'Could not reach local Ollama / Python AI service at `$_backendUrl`.\n\n'
+          '💡 **Quick Check**:\n'
+          '• Ensure Ollama is running (`ollama serve`)\n'
+          '• Start local Python AI backend: `python -m python_ai.main`\n'
+          '• Verify local IP address in Assistant Settings (tap gear/model pill).';
+
+      _replaceLastLoading(fallbackResponse, isError: true);
+      notifyListeners();
+    }
+  }
+
   /// Confirms and executes a pending schedule action
   Future<void> confirmPendingAction(ChatMessage message) async {
     if (message.pendingAction != null) {
       // Execute the action immediately in Flutter state so the user is guaranteed the schedule/meeting/location is saved
       await _executeBackendAction(message.pendingAction!);
 
-      // Update message state
+      // Mark the message as executed
+      final msgIndex = _messages.indexOf(message);
+      if (msgIndex != -1) {
+        _messages[msgIndex] = message.copyWith(
+          actionExecuted: true,
+          confirmationRequired: false,
+        );
+      }
+
       final actionType = message.pendingAction!['type'] as String? ?? 'action';
       final readableType = actionType == 'create_meeting'
           ? 'Meeting'
           : actionType == 'select_location'
               ? 'Location'
-              : 'Schedule routine';
+              : actionType == 'create_multiple_schedules'
+                  ? 'All Timetable Routines'
+                  : 'Schedule routine';
 
-      _replaceLastLoading(
-        '✅ **$readableType Confirmed & Saved!**\nIt is now active and saved in your app.',
-      );
+      _messages.add(ChatMessage(
+        text: '✅ **$readableType Confirmed & Saved!**\nIt is now active and saved in your app.',
+        isUser: false,
+        timestamp: DateTime.now(),
+      ));
       notifyListeners();
 
       // Notify Python backend if online
@@ -356,6 +471,34 @@ class AiAssistantService extends ChangeNotifier {
           createdAt: DateTime.now(),
         );
         await _scheduleRepo.addSchedule(newSchedule);
+        await _scheduleRepo.syncNow();
+      } else if (type == 'create_multiple_schedules') {
+        final schedulesList = (data['schedules'] as List<dynamic>?) ?? [];
+        for (var i = 0; i < schedulesList.length; i++) {
+          final item = schedulesList[i];
+          if (item is Map) {
+            final sData = Map<String, dynamic>.from(item);
+            final repeatDaysList = (sData['repeatDays'] as List<dynamic>?)
+                    ?.map((e) => (e as num).toInt())
+                    .toList() ??
+                [1, 2, 3, 4, 5];
+            final titleStr = (sData['title'] as String?)?.trim();
+            final newSchedule = TimeSchedule(
+              id: 'routine_${DateTime.now().millisecondsSinceEpoch}_$i',
+              title: (titleStr != null && titleStr.isNotEmpty) ? titleStr : 'Class Routine',
+              startHour: (sData['startHour'] as num?)?.toInt() ?? 9,
+              startMinute: (sData['startMinute'] as num?)?.toInt() ?? 0,
+              endHour: (sData['endHour'] as num?)?.toInt() ?? 10,
+              endMinute: (sData['endMinute'] as num?)?.toInt() ?? 0,
+              repeatDays: repeatDaysList.isEmpty ? [1, 2, 3, 4, 5] : repeatDaysList,
+              mode: SilenceMode.fromCode(sData['mode'] as String?),
+              isEnabled: true,
+              iconCode: 3,
+              createdAt: DateTime.now(),
+            );
+            await _scheduleRepo.addSchedule(newSchedule);
+          }
+        }
         await _scheduleRepo.syncNow();
       } else if (type == 'create_meeting') {
         final title = (data['title'] as String? ?? 'Scheduled Meeting').trim();

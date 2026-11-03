@@ -26,6 +26,19 @@ enum SilenceMode {
         return SilenceMode.silent;
     }
   }
+
+  Color get color {
+    switch (this) {
+      case SilenceMode.normal:
+        return const Color(0xFF22C55E);
+      case SilenceMode.vibrate:
+        return const Color(0xFF38BDF8);
+      case SilenceMode.silent:
+        return const Color(0xFF7865F7);
+      case SilenceMode.dnd:
+        return const Color(0xFFEF4444);
+    }
+  }
 }
 
 class TimeSchedule {
@@ -59,6 +72,13 @@ class TimeSchedule {
   TimeOfDay get endTime => TimeOfDay(hour: endHour, minute: endMinute);
 
   bool get crossesMidnight => (startHour * 60 + startMinute) >= (endHour * 60 + endMinute);
+
+  int get durationMinutes {
+    final start = startHour * 60 + startMinute;
+    final end = endHour * 60 + endMinute;
+    if (end > start) return end - start;
+    return (24 * 60 - start) + end;
+  }
 
   bool isCurrentlyActive([DateTime? referenceTime]) {
     if (!isEnabled) return false;

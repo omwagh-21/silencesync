@@ -24,13 +24,23 @@ class UserSession:
             self.history = self.history[-20:]
         self.touch()
 
-    def set_image_context(self, image_bytes: bytes, description: str, ocr_text: str, schedules: list = None):
+    def set_image_context(
+        self,
+        image_bytes: bytes,
+        description: str,
+        ocr_text: str,
+        schedules: list = None,
+        document_type: str = "Image",
+        metadata: dict = None,
+    ):
         """Store image analysis results for follow-up questions."""
         self.image_bytes = image_bytes
         self.image_context = {
             "description": description,
             "ocr_text": ocr_text,
             "schedules": schedules or [],
+            "document_type": document_type,
+            "metadata": metadata or {},
             "analyzed_at": time.time(),
         }
         self.touch()

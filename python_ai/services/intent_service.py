@@ -57,6 +57,28 @@ class IntentService:
             )
 
         # -------------------------------------------------------------
+        # 1.1 Handle Confirmation of Image Timetable Schedules
+        # -------------------------------------------------------------
+        if is_yes and session.has_image_context() and session.image_context.get("schedules"):
+            schedules = session.image_context.get("schedules", [])
+            count = len(schedules)
+            session.clear_pending()
+            bot_text = f"✅ Confirmed! Successfully scheduled {count} silent routine(s) from your timetable into SilentSync."
+            session.add_message("bot", bot_text)
+            return ChatResponse(
+                botResponse=bot_text,
+                intent="timetable_confirmed",
+                extractedEntities={"count": count},
+                missingInformation=[],
+                confirmationRequired=False,
+                action=ActionPayload(
+                    type="create_multiple_schedules",
+                    data={"schedules": schedules}
+                ),
+                structuredJson={"schedules": schedules}
+            )
+
+        # -------------------------------------------------------------
         # 2. Check for Pending Multi-turn Slot Filling
         # -------------------------------------------------------------
         if session.pending_intent == "create_schedule" and not session.waiting_for_confirmation:
@@ -372,6 +394,64 @@ class IntentService:
             )
 
         # -------------------------------------------------------------
+        # 4.9 Handle Follow-Up Questions About Previously Uploaded Image
+        # -------------------------------------------------------------
+        if session.has_image_context():
+            img_ctx = session.image_context or {}
+            image_desc = img_ctx.get("description", "")
+            ocr_text = img_ctx.get("ocr_text", "")
+            doc_type = img_ctx.get("document_type", "Image")
+            raw_img = session.image_bytes
+
+            is_image_query = any(
+                kw in lower_text for kw in [
+                    "image", "photo", "picture", "screenshot", "timetable", "schedule",
+                    "routine", "class", "lecture", "room", "hall", "subject", "teacher",
+                    "professor", "what", "which", "when", "where", "who", "show", "read",
+                    "tell me", "explain", "text", "monday", "tuesday", "wednesday",
+                    "thursday", "friday", "saturday", "sunday", "morning", "afternoon", "evening"
+                ]
+            )
+
+            if is_image_query:
+                followup_answer = None
+                from .vision_service import vision_service
+                if raw_img and len(raw_img) > 0 and await vision_service.is_vision_model_available():
+                    try:
+                        followup_answer = await vision_service.ask_about_image(raw_img, user_text)
+                    except Exception as ve:
+                        logger.warning(f"Follow-up VQA error: {ve}")
+
+                if not followup_answer and await llm_service.is_available():
+                    followup_answer = await llm_service.generate_with_image_context(
+                        prompt=user_text,
+                        image_description=image_desc,
+                        ocr_text=ocr_text,
+                        document_type=doc_type
+                    )
+
+                if not followup_answer and ocr_text:
+                    matching_lines = [
+                        l.strip() for l in ocr_text.splitlines()
+                        if any(w in l.lower() for w in lower_text.split() if len(w) > 3)
+                    ]
+                    if matching_lines:
+                        followup_answer = f"Based on your {doc_type}:\n" + "\n".join(f"• {l}" for l in matching_lines[:6])
+                    else:
+                        followup_answer = f"From your uploaded {doc_type}:\n{image_desc if image_desc else ocr_text[:300]}"
+
+                if followup_answer:
+                    session.add_message("bot", followup_answer)
+                    return ChatResponse(
+                        botResponse=followup_answer,
+                        intent="image_followup",
+                        extractedEntities={"document_type": doc_type},
+                        missingInformation=[],
+                        confirmationRequired=False,
+                        action=None
+                    )
+
+        # -------------------------------------------------------------
         # 5. Fallback to Local/Cloud LLM for complex / conversational phrasing
         # -------------------------------------------------------------
         llm_reply = None
@@ -532,13 +612,25 @@ class IntentService:
         session.add_message("user", f"[Image uploaded] {message}")
         session.add_message("bot", bot_text)
         
+        action_payload = None
+        if schedules:
+            action_payload = ActionPayload(
+                type="create_multiple_schedules",
+                data={"schedules": schedules}
+            )
+            session.waiting_for_confirmation = True
+            session.pending_action = {
+                "type": "create_multiple_schedules",
+                "data": {"schedules": schedules}
+            }
+
         return ChatResponse(
             botResponse=bot_text,
             intent="image_analysis",
             extractedEntities={"schedules_found": len(schedules), "has_ocr_text": bool(ocr_text)},
             missingInformation=[],
             confirmationRequired=len(schedules) > 0,
-            action=None,
+            action=action_payload,
             structuredJson={"schedules": schedules} if schedules else {}
         )
 

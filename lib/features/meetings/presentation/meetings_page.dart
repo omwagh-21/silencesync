@@ -954,37 +954,241 @@ class _MeetingsPageState extends State<MeetingsPage> {
                 ),
               )
             else
-              for (final meeting in meetings)
-                _MeetingCard(
-                  meeting: meeting,
-                  isActiveNow: meeting.isCurrentlyActive(_meetingRepo.bufferMinutes) && syncEnabled,
-                  onToggle: (val) async {
-                    if (val) {
-                      final ok = await PermissionGuard.checkAndPromptCalendar(context);
-                      if (!ok) return;
-                      if (meeting.silenceMode != SilenceMode.normal && meeting.silenceMode != SilenceMode.vibrate) {
-                        final dndOk = await PermissionGuard.checkAndPromptDnd(context, routineTitle: meeting.title);
-                        if (!dndOk) return;
-                      }
-                    }
-                    _meetingRepo.toggleMeeting(meeting.id, val);
-                  },
-                  onEdit: () => _showAddMeetingSheet(existing: meeting),
-                  onDelete: () => _meetingRepo.deleteMeeting(meeting.id),
-                  onSimulate: () async {
-                    await _meetingRepo.simulateMeetingNow(meeting.id);
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text('Simulating active meeting: "${meeting.title}" — Phone silenced!'),
-                          backgroundColor: AppColors.violetAccent,
-                          behavior: SnackBarBehavior.floating,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              // Clean Inset Grouped List Pattern for Meetings
+              Container(
+                decoration: BoxDecoration(
+                  color: isDark ? AppColors.darkCard : Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+                    width: 1,
+                  ),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: meetings.length,
+                  separatorBuilder: (context, index) => Divider(
+                    height: 1,
+                    indent: 64,
+                    color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+                  ),
+                  itemBuilder: (context, index) {
+                    final meeting = meetings[index];
+                    final isActiveNow = meeting.isCurrentlyActive(_meetingRepo.bufferMinutes) && syncEnabled;
+                    const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+                    final monthStr = months[meeting.startTime.month - 1];
+                    final dayStr = meeting.startTime.day.toString();
+
+                    return ListTile(
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                      leading: Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: isActiveNow
+                              ? AppColors.errorRed.withValues(alpha: 0.15)
+                              : (meeting.isEnabled
+                                  ? AppColors.violetAccent.withValues(alpha: 0.12)
+                                  : (isDark ? AppColors.darkInputFill : const Color(0xFFF1F5F9))),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: isActiveNow
+                                ? AppColors.errorRed
+                                : (meeting.isEnabled ? AppColors.violetAccent.withValues(alpha: 0.3) : Colors.transparent),
+                            width: 1,
+                          ),
                         ),
-                      );
-                    }
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(
+                              monthStr,
+                              style: TextStyle(
+                                fontSize: 9,
+                                fontWeight: FontWeight.w800,
+                                color: isActiveNow
+                                    ? AppColors.errorRed
+                                    : (meeting.isEnabled ? AppColors.violetAccent : (isDark ? AppColors.darkTextMuted : AppColors.textMuted)),
+                                letterSpacing: 0.5,
+                              ),
+                            ),
+                            Text(
+                              dayStr,
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w800,
+                                height: 1.1,
+                                color: isActiveNow
+                                    ? AppColors.errorRed
+                                    : (meeting.isEnabled ? (isDark ? AppColors.darkTextPrimary : AppColors.textPrimary) : (isDark ? AppColors.darkTextMuted : AppColors.textMuted)),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      title: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              meeting.title,
+                              style: TextStyle(
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w700,
+                                color: meeting.isEnabled
+                                    ? (isDark ? AppColors.darkTextPrimary : AppColors.textPrimary)
+                                    : (isDark ? AppColors.darkTextMuted : AppColors.textMuted),
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          if (isActiveNow) ...[
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: AppColors.errorRed.withValues(alpha: 0.15),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: const Text(
+                                'MUTED NOW',
+                                style: TextStyle(
+                                  color: AppColors.errorRed,
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.5,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                          ],
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: meeting.silenceMode.color.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              meeting.silenceMode.label.toUpperCase(),
+                              style: TextStyle(
+                                color: meeting.silenceMode.color,
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      subtitle: Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Row(
+                          children: [
+                            Icon(Icons.schedule_rounded, size: 12, color: isDark ? AppColors.darkTextMuted : AppColors.textMuted),
+                            const SizedBox(width: 4),
+                            Text(
+                              meeting.formattedTime,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Icon(Icons.location_on_outlined, size: 12, color: isDark ? AppColors.darkTextMuted : AppColors.textMuted),
+                            const SizedBox(width: 3),
+                            Flexible(
+                              child: Text(
+                                meeting.location.isNotEmpty ? meeting.location : 'Online',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: isDark ? AppColors.darkTextMuted : AppColors.textMuted,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Switch.adaptive(
+                            value: meeting.isEnabled,
+                            activeTrackColor: AppColors.violetAccent,
+                            onChanged: (val) async {
+                              if (val) {
+                                final ok = await PermissionGuard.checkAndPromptCalendar(context);
+                                if (!ok) return;
+                                if (meeting.silenceMode != SilenceMode.normal && meeting.silenceMode != SilenceMode.vibrate) {
+                                  final dndOk = await PermissionGuard.checkAndPromptDnd(context, routineTitle: meeting.title);
+                                  if (!dndOk) return;
+                                }
+                              }
+                              _meetingRepo.toggleMeeting(meeting.id, val);
+                            },
+                          ),
+                          PopupMenuButton<String>(
+                            icon: Icon(
+                              Icons.more_vert_rounded,
+                              size: 18,
+                              color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                            ),
+                            onSelected: (action) async {
+                              if (action == 'edit') {
+                                _showAddMeetingSheet(existing: meeting);
+                              } else if (action == 'simulate') {
+                                await _meetingRepo.simulateMeetingNow(meeting.id);
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text('Simulating active meeting: "${meeting.title}" — Phone silenced!'),
+                                      backgroundColor: AppColors.violetAccent,
+                                      behavior: SnackBarBehavior.floating,
+                                    ),
+                                  );
+                                }
+                              } else if (action == 'delete') {
+                                _meetingRepo.deleteMeeting(meeting.id);
+                              }
+                            },
+                            itemBuilder: (ctx) => [
+                              const PopupMenuItem(
+                                value: 'simulate',
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.play_circle_outline_rounded, size: 16),
+                                    SizedBox(width: 8),
+                                    Text('Simulate Now'),
+                                  ],
+                                ),
+                              ),
+                              const PopupMenuItem(
+                                value: 'edit',
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.edit_rounded, size: 16),
+                                    SizedBox(width: 8),
+                                    Text('Edit'),
+                                  ],
+                                ),
+                              ),
+                              const PopupMenuItem(
+                                value: 'delete',
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.delete_outline_rounded, size: 16, color: AppColors.errorRed),
+                                    SizedBox(width: 8),
+                                    Text('Delete', style: TextStyle(color: AppColors.errorRed)),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    );
                   },
                 ),
+              ),
           ],
         );
       },

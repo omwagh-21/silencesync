@@ -343,66 +343,57 @@ class _ContactsPageState extends State<ContactsPage> {
         }).toList();
 
         return ListView(
-          padding: const EdgeInsets.fromLTRB(20, 10, 20, 100),
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 100),
           children: [
-            // Header Info Card
-            Container(
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Color(0xFF0F766E), Color(0xFF115E59)],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
+            // Clean Header
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Contact Rules',
+                        style: TextStyle(
+                          color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                          fontSize: 22,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.3,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${rules.length} configured · Automatic caller exceptions',
+                        style: TextStyle(
+                          color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                borderRadius: BorderRadius.circular(22),
-                boxShadow: [
-                  BoxShadow(
-                    color: const Color(0xFF0F766E).withValues(alpha: 0.3),
-                    blurRadius: 14,
-                    offset: const Offset(0, 6),
+                IconButton(
+                  tooltip: 'Import Phone Contact',
+                  onPressed: _importFromDeviceContacts,
+                  icon: Icon(
+                    Icons.perm_contact_calendar_rounded,
+                    color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                    size: 22,
                   ),
-                ],
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.2),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: const Icon(Icons.contacts_rounded, color: Colors.white, size: 24),
+                ),
+                const SizedBox(width: 4),
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                   ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Custom Contact Rules',
-                          style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.bold),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          '${rules.length} configured · Automatic caller exceptions',
-                          style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 12),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Import Phone Contact',
-                    onPressed: () => _importFromDeviceContacts(),
-                    icon: const Icon(Icons.perm_contact_calendar_rounded, color: Colors.white, size: 22),
-                  ),
-                  IconButton(
-                    tooltip: 'Add Rule',
-                    onPressed: () => _showAddEditSheet(),
-                    icon: const Icon(Icons.add_circle_outline_rounded, color: Colors.white, size: 26),
-                  ),
-                ],
-              ),
+                  onPressed: () => _showAddEditSheet(),
+                  icon: const Icon(Icons.add_rounded, size: 16),
+                  label: const Text('Add Rule', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                ),
+              ],
             ),
             const SizedBox(height: 16),
 
@@ -410,50 +401,65 @@ class _ContactsPageState extends State<ContactsPage> {
             TextField(
               onChanged: (val) => setState(() => _searchQuery = val.trim()),
               decoration: InputDecoration(
-                hintText: 'Search contacts...',
-                prefixIcon: const Icon(Icons.search_rounded),
+                hintText: 'Search by name or number...',
+                hintStyle: TextStyle(
+                  color: isDark ? AppColors.darkTextMuted : AppColors.textMuted,
+                  fontSize: 13,
+                ),
+                prefixIcon: Icon(
+                  Icons.search_rounded,
+                  size: 20,
+                  color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                ),
                 filled: true,
                 fillColor: isDark ? AppColors.darkCard : Colors.white,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                isDense: true,
                 border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: BorderRadius.circular(12),
                   borderSide: BorderSide(
                     color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+                    width: 1,
                   ),
                 ),
                 enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: BorderRadius.circular(12),
                   borderSide: BorderSide(
                     color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+                    width: 1,
                   ),
                 ),
               ),
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 16),
 
             if (rules.isEmpty)
               Container(
-                padding: const EdgeInsets.all(28),
+                padding: const EdgeInsets.all(32),
                 decoration: BoxDecoration(
                   color: isDark ? AppColors.darkCard : Colors.white,
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: BorderRadius.circular(16),
                   border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.lightBorder),
                 ),
                 child: Column(
                   children: [
-                    Icon(Icons.person_search_rounded, size: 48, color: AppColors.primary.withValues(alpha: 0.5)),
+                    Icon(
+                      Icons.person_search_rounded,
+                      size: 40,
+                      color: isDark ? AppColors.darkTextMuted : AppColors.textMuted,
+                    ),
                     const SizedBox(height: 12),
                     Text(
                       'No contact rules found',
                       style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
                         color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
                       ),
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 4),
                     Text(
-                      'Create custom rules for specific contacts to set custom sound profiles when they call.',
+                      'Add specific contacts to allow sound or trigger vibration when they call.',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 12.5,
@@ -462,25 +468,176 @@ class _ContactsPageState extends State<ContactsPage> {
                     ),
                     const SizedBox(height: 16),
                     FilledButton.icon(
-                      style: FilledButton.styleFrom(backgroundColor: AppColors.primary),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.primary,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
                       onPressed: () => _showAddEditSheet(),
-                      icon: const Icon(Icons.add_rounded, size: 18),
-                      label: const Text('Add Contact Rule'),
+                      icon: const Icon(Icons.add_rounded, size: 16),
+                      label: const Text('Add First Rule'),
                     ),
                   ],
                 ),
               )
             else
-              for (final rule in rules)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: _ContactRuleCard(
-                    rule: rule,
-                    onToggle: (enabled) => _repository.toggleRule(rule.id, enabled),
-                    onEdit: () => _showAddEditSheet(existing: rule),
-                    onDelete: () => _confirmDeleteRule(context, rule),
+              // Clean Inset Grouped List
+              Container(
+                decoration: BoxDecoration(
+                  color: isDark ? AppColors.darkCard : Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+                    width: 1,
                   ),
                 ),
+                clipBehavior: Clip.antiAlias,
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: rules.length,
+                  separatorBuilder: (context, index) => Divider(
+                    height: 1,
+                    indent: 64,
+                    color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+                  ),
+                  itemBuilder: (context, index) {
+                    final rule = rules[index];
+                    final initials = rule.contactName.trim().isNotEmpty
+                        ? rule.contactName.trim().split(' ').map((p) => p.isNotEmpty ? p[0].toUpperCase() : '').take(2).join()
+                        : '#';
+
+                    return ListTile(
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                      leading: CircleAvatar(
+                        radius: 20,
+                        backgroundColor: rule.soundMode == SilenceMode.normal
+                            ? const Color(0xFF10B981).withValues(alpha: 0.15)
+                            : (rule.soundMode == SilenceMode.vibrate
+                                ? const Color(0xFF06B6D4).withValues(alpha: 0.15)
+                                : AppColors.primary.withValues(alpha: 0.15)),
+                        child: Text(
+                          initials,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: rule.soundMode == SilenceMode.normal
+                                ? const Color(0xFF10B981)
+                                : (rule.soundMode == SilenceMode.vibrate
+                                    ? const Color(0xFF06B6D4)
+                                    : AppColors.primary),
+                          ),
+                        ),
+                      ),
+                      title: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              rule.contactName,
+                              style: TextStyle(
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w700,
+                                color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: rule.soundMode == SilenceMode.normal
+                                  ? const Color(0xFF10B981).withValues(alpha: 0.12)
+                                  : (rule.soundMode == SilenceMode.vibrate
+                                      ? const Color(0xFF06B6D4).withValues(alpha: 0.12)
+                                      : AppColors.primary.withValues(alpha: 0.12)),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              rule.soundMode.label.toUpperCase(),
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                color: rule.soundMode == SilenceMode.normal
+                                    ? const Color(0xFF10B981)
+                                    : (rule.soundMode == SilenceMode.vibrate
+                                        ? const Color(0xFF06B6D4)
+                                        : AppColors.primary),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      subtitle: Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Row(
+                          children: [
+                            Text(
+                              rule.phoneNumber,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              rule.isAllDay ? '· All Day' : '· ${rule.startHour}:${rule.startMinute.toString().padLeft(2, '0')}-${rule.endHour}:${rule.endMinute.toString().padLeft(2, '0')}',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: isDark ? AppColors.darkTextMuted : AppColors.textMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Switch.adaptive(
+                            value: rule.isEnabled,
+                            activeTrackColor: AppColors.primary,
+                            onChanged: (val) => _repository.toggleRule(rule.id, val),
+                          ),
+                          PopupMenuButton<String>(
+                            icon: Icon(
+                              Icons.more_vert_rounded,
+                              size: 18,
+                              color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                            ),
+                            onSelected: (action) {
+                              if (action == 'edit') {
+                                _showAddEditSheet(existing: rule);
+                              } else if (action == 'delete') {
+                                _confirmDeleteRule(context, rule);
+                              }
+                            },
+                            itemBuilder: (ctx) => [
+                              const PopupMenuItem(
+                                value: 'edit',
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.edit_rounded, size: 16),
+                                    SizedBox(width: 8),
+                                    Text('Edit'),
+                                  ],
+                                ),
+                              ),
+                              const PopupMenuItem(
+                                value: 'delete',
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.delete_outline_rounded, size: 16, color: AppColors.errorRed),
+                                    SizedBox(width: 8),
+                                    Text('Delete', style: TextStyle(color: AppColors.errorRed)),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
           ],
         );
       },

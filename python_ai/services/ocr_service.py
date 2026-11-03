@@ -200,6 +200,11 @@ class OcrService:
             "language": result["language"],
         }
 
+    def extract_text_string(self, image_bytes: bytes) -> str:
+        """Extract clean text string from image bytes."""
+        res = self.extract_text(image_bytes)
+        return res.get("text", "").strip() if isinstance(res, dict) else str(res).strip()
+
     def extract_text_with_layout(self, image_bytes: bytes) -> Dict[str, Any]:
         """
         Extract text together with bounding-box layout data for each word.

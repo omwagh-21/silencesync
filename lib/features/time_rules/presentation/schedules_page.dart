@@ -31,6 +31,7 @@ class SchedulesPage extends StatefulWidget {
 
 class _SchedulesPageState extends State<SchedulesPage> {
   late int _activeTab;
+  int _selectedTimelineDay = 0; // 0 = All Days, 1 = Mon ... 7 = Sun
 
   void _selectTab(int index) {
     if (widget.isGuest && (index == 2 || index == 3)) {
@@ -253,46 +254,113 @@ class _SchedulesPageState extends State<SchedulesPage> {
                                       ),
                                     ],
                                   ),
-                                  const SizedBox(height: 12),
+                                  const SizedBox(height: 10),
+
+                                  // Timeline Day Filter Strip
+                                  SingleChildScrollView(
+                                    scrollDirection: Axis.horizontal,
+                                    child: Row(
+                                      children: [
+                                        _TimelineDayChip(
+                                          label: 'All Days',
+                                          isSelected: _selectedTimelineDay == 0,
+                                          count: schedules.length,
+                                          onTap: () => setState(() => _selectedTimelineDay = 0),
+                                        ),
+                                        for (final d in [
+                                          (1, 'Mon'),
+                                          (2, 'Tue'),
+                                          (3, 'Wed'),
+                                          (4, 'Thu'),
+                                          (5, 'Fri'),
+                                          (6, 'Sat'),
+                                          (7, 'Sun'),
+                                        ])
+                                          _TimelineDayChip(
+                                            label: d.$2,
+                                            isSelected: _selectedTimelineDay == d.$1,
+                                            count: schedules.where((s) => s.repeatDays.contains(d.$1)).length,
+                                            onTap: () => setState(() => _selectedTimelineDay = d.$1),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(height: 14),
                                 ],
                               ),
                             ),
                           ),
-                          if (schedules.isEmpty)
-                            SliverPadding(
-                              padding: const EdgeInsets.fromLTRB(22, 0, 22, 100),
-                              sliver: SliverToBoxAdapter(
-                                child: _EmptySchedulesView(
-                                  onCreate: () => ScheduleEditSheet.show(
-                                    context,
-                                    onSave: (newSchedule) => widget.repository.addSchedule(newSchedule),
-                                  ),
-                                ),
-                              ),
-                            )
-                          else
-                            SliverPadding(
-                              padding: const EdgeInsets.fromLTRB(22, 0, 22, 100),
-                              sliver: SliverList.builder(
-                                itemCount: schedules.length,
-                                itemBuilder: (context, index) {
-                                  final schedule = schedules[index];
-                                  return ScheduleCard(
-                                    key: ValueKey(schedule.id),
-                                    schedule: schedule,
-                                    onToggle: (enabled) => widget.repository.toggleSchedule(schedule.id, enabled),
-                                    onEdit: () => ScheduleEditSheet.show(
-                                      context,
-                                      existingSchedule: schedule,
-                                      onSave: (updated) => widget.repository.updateSchedule(updated),
+                          Builder(
+                            builder: (context) {
+                              final filteredSchedules = _selectedTimelineDay == 0
+                                  ? schedules
+                                  : schedules.where((s) => s.repeatDays.contains(_selectedTimelineDay)).toList();
+
+                              final sortedTimelineSchedules = List<TimeSchedule>.from(filteredSchedules)
+                                ..sort((a, b) {
+                                  if (a.isCurrentlyActive() && !b.isCurrentlyActive()) return -1;
+                                  if (!a.isCurrentlyActive() && b.isCurrentlyActive()) return 1;
+                                  final aMin = a.startHour * 60 + a.startMinute;
+                                  final bMin = b.startHour * 60 + b.startMinute;
+                                  return aMin.compareTo(bMin);
+                                });
+
+                              if (schedules.isEmpty) {
+                                return SliverPadding(
+                                  padding: const EdgeInsets.fromLTRB(22, 0, 22, 100),
+                                  sliver: SliverToBoxAdapter(
+                                    child: _EmptySchedulesView(
+                                      onCreate: () => ScheduleEditSheet.show(
+                                        context,
+                                        onSave: (newSchedule) => widget.repository.addSchedule(newSchedule),
+                                      ),
                                     ),
-                                    onDelete: () => _confirmDeleteSchedule(context, schedule),
-                                    onDuplicate: () => widget.repository.duplicateSchedule(schedule.id),
-                                    onTestNow: () => _showTestSilenceModal(context, widget.repository, schedule),
-                                  );
-                                },
-                              ),
-                            ),
+                                  ),
+                                );
+                              }
+
+                              if (sortedTimelineSchedules.isEmpty) {
+                                return SliverPadding(
+                                  padding: const EdgeInsets.fromLTRB(22, 12, 22, 100),
+                                  sliver: SliverToBoxAdapter(
+                                    child: _TimelineEmptyDayView(
+                                      selectedDay: _selectedTimelineDay,
+                                      onCreate: () => ScheduleEditSheet.show(
+                                        context,
+                                        onSave: (newSchedule) => widget.repository.addSchedule(newSchedule),
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              }
+
+                              return SliverPadding(
+                                padding: const EdgeInsets.fromLTRB(22, 0, 22, 100),
+                                sliver: SliverList.builder(
+                                  itemCount: sortedTimelineSchedules.length,
+                                  itemBuilder: (context, index) {
+                                    final schedule = sortedTimelineSchedules[index];
+                                    return ScheduleCard(
+                                      key: ValueKey(schedule.id),
+                                      schedule: schedule,
+                                      showTimelineRail: true,
+                                      isFirstInTimeline: index == 0,
+                                      isLastInTimeline: index == sortedTimelineSchedules.length - 1,
+                                      onToggle: (enabled) => widget.repository.toggleSchedule(schedule.id, enabled),
+                                      onEdit: () => ScheduleEditSheet.show(
+                                        context,
+                                        existingSchedule: schedule,
+                                        onSave: (updated) => widget.repository.updateSchedule(updated),
+                                      ),
+                                      onDelete: () => _confirmDeleteSchedule(context, schedule),
+                                      onDuplicate: () => widget.repository.duplicateSchedule(schedule.id),
+                                      onTestNow: () => _showTestSilenceModal(context, widget.repository, schedule),
+                                    );
+                                  },
+                                ),
+                              );
+                            },
+                          ),
                         ],
                       ),
 
@@ -907,3 +975,168 @@ class _AiTimetableQuickBanner extends StatelessWidget {
     );
   }
 }
+
+class _TimelineDayChip extends StatelessWidget {
+  final String label;
+  final bool isSelected;
+  final int count;
+  final VoidCallback onTap;
+
+  const _TimelineDayChip({
+    required this.label,
+    required this.isSelected,
+    required this.count,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return Padding(
+      padding: const EdgeInsets.only(right: 6),
+      child: GestureDetector(
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+          decoration: BoxDecoration(
+            color: isSelected
+                ? AppColors.primary
+                : (isDark ? AppColors.darkCard : Colors.white),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: isSelected
+                  ? AppColors.primary
+                  : (isDark ? AppColors.darkBorder : AppColors.lightBorder),
+            ),
+            boxShadow: isSelected
+                ? [
+                    BoxShadow(
+                      color: AppColors.primary.withValues(alpha: 0.3),
+                      blurRadius: 6,
+                      offset: const Offset(0, 2),
+                    ),
+                  ]
+                : null,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                label,
+                style: TextStyle(
+                  color: isSelected
+                      ? Colors.white
+                      : (isDark ? AppColors.darkTextPrimary : AppColors.textPrimary),
+                  fontSize: 12,
+                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
+                ),
+              ),
+              if (count > 0) ...[
+                const SizedBox(width: 5),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                  decoration: BoxDecoration(
+                    color: isSelected
+                        ? Colors.white.withValues(alpha: 0.25)
+                        : (isDark ? AppColors.darkCardElevated : const Color(0xFFEDF2F7)),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    '$count',
+                    style: TextStyle(
+                      color: isSelected
+                          ? Colors.white
+                          : (isDark ? AppColors.darkTextSecondary : AppColors.textSecondary),
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TimelineEmptyDayView extends StatelessWidget {
+  final int selectedDay;
+  final VoidCallback onCreate;
+
+  const _TimelineEmptyDayView({
+    required this.selectedDay,
+    required this.onCreate,
+  });
+
+  String _dayName(int day) {
+    const names = {1: 'Monday', 2: 'Tuesday', 3: 'Wednesday', 4: 'Thursday', 5: 'Friday', 6: 'Saturday', 7: 'Sunday'};
+    return names[day] ?? 'this day';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 36, horizontal: 20),
+      decoration: BoxDecoration(
+        color: isDark ? AppColors.darkCard : Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+        ),
+      ),
+      child: Column(
+        children: [
+          Container(
+            width: 50,
+            height: 50,
+            decoration: BoxDecoration(
+              color: AppColors.primary.withValues(alpha: 0.12),
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(Icons.event_available_rounded, color: AppColors.primary, size: 26),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            'No routines on ${_dayName(selectedDay)}',
+            style: TextStyle(
+              color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Your ringer will follow normal system volume on ${_dayName(selectedDay)} unless a meeting or geofence rule triggers.',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+              fontSize: 12.5,
+              height: 1.35,
+            ),
+          ),
+          const SizedBox(height: 16),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            ),
+            onPressed: onCreate,
+            icon: const Icon(Icons.add_rounded, size: 16),
+            label: Text('Add Routine for ${_dayName(selectedDay)}', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
