@@ -23,6 +23,7 @@ class FlipToSilenceManager private constructor() : SensorEventListener {
         const val PREFS_FLIP_MODE = "flutter.silencesync_flip_silence_mode"
         const val PREFS_FLIP_VIBRATE = "flutter.silencesync_flip_vibrate_feedback"
         const val PREFS_PRE_FLIP_MODE = "silencesync_pre_flip_ringer_mode"
+        const val PREFS_SILENCED_BY_FLIP_ONLY = "silencesync_silenced_by_flip_only"
 
         @Volatile
         private var instance: FlipToSilenceManager? = null
@@ -161,10 +162,22 @@ class FlipToSilenceManager private constructor() : SensorEventListener {
         val modeStr = prefs.getString(PREFS_FLIP_MODE, "silent")?.lowercase() ?: "silent"
         val vibrateFeedback = prefs.getBoolean(PREFS_FLIP_VIBRATE, true)
 
-        // Save current ringer mode before silencing so we can restore it on pickup
         val am = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         val currentMode = am?.ringerMode ?: AudioManager.RINGER_MODE_NORMAL
-        prefs.edit().putInt(PREFS_PRE_FLIP_MODE, currentMode).apply()
+        val activeSchedId = prefs.getString(AlarmHelper.KEY_ACTIVE_SCHEDULE_ID, null)
+
+        // Check if phone was ALREADY silenced by any module (schedule, meeting, geofence, manual)
+        val wasSilencedByModule = (activeSchedId != null && activeSchedId.isNotEmpty()) ||
+                (currentMode == AudioManager.RINGER_MODE_SILENT) ||
+                (currentMode == AudioManager.RINGER_MODE_VIBRATE)
+
+        val silencedByFlipOnly = !wasSilencedByModule
+        prefs.edit()
+            .putInt(PREFS_PRE_FLIP_MODE, currentMode)
+            .putBoolean(PREFS_SILENCED_BY_FLIP_ONLY, silencedByFlipOnly)
+            .apply()
+
+        Log.i(TAG, "Flip trigger: currentMode=$currentMode, activeSched=$activeSchedId, silencedByFlipOnly=$silencedByFlipOnly")
 
         // Set device ringer to Silent or Vibrate
         val targetMode = if (modeStr == "vibrate") "VIBRATE" else "SILENT"
@@ -185,13 +198,34 @@ class FlipToSilenceManager private constructor() : SensorEventListener {
     private fun restoreFromFlipToSilence() {
         val ctx = context ?: return
         isCurrentlyFlipped = false
-        Log.i(TAG, "⚡ Device picked up / flipped face-up. Restoring sound state.")
+        Log.i(TAG, "⚡ Device picked up / kept straight.")
 
         val prefs = ctx.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
         val vibrateFeedback = prefs.getBoolean(PREFS_FLIP_VIBRATE, true)
+        val silencedByFlipOnly = prefs.getBoolean(PREFS_SILENCED_BY_FLIP_ONLY, false)
+        val activeSchedId = prefs.getString(AlarmHelper.KEY_ACTIVE_SCHEDULE_ID, null)
 
-        // Restore sound mode via schedule synchronization or previous mode
-        AlarmHelper.checkAndApplyCurrentSchedule(ctx)
+        // STRICT REQUIREMENT: Only recover audio if silenced DUE TO FLIP!
+        // If silenced due to any module (active schedule/meeting/geofence), do NOT recover audio!
+        if (silencedByFlipOnly && activeSchedId.isNullOrEmpty()) {
+            val preFlipMode = prefs.getInt(PREFS_PRE_FLIP_MODE, AudioManager.RINGER_MODE_NORMAL)
+            Log.i(TAG, "Audio was silenced purely due to flip. Recovering audio to mode: $preFlipMode")
+
+            val am = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && SoundManager.hasDndAccess(ctx)) {
+                    val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager
+                    nm?.setInterruptionFilter(android.app.NotificationManager.INTERRUPTION_FILTER_ALL)
+                }
+                am?.ringerMode = preFlipMode
+            } catch (e: Exception) {
+                Log.e(TAG, "Error restoring audio on flip up: ${e.message}")
+            }
+        } else {
+            Log.i(TAG, "Phone was silenced by another module ($activeSchedId) or pre-existing silence. Audio will NOT be recovered.")
+        }
+
+        prefs.edit().putBoolean(PREFS_SILENCED_BY_FLIP_ONLY, false).apply()
 
         // Provide subtle pickup feedback (35ms)
         if (vibrateFeedback) {

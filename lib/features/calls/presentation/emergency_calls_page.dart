@@ -3,7 +3,6 @@ import '../../../core/services/sound_scheduler_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../rules/data/rule_engine_service.dart';
 import '../../rules/domain/models/active_rule.dart';
-import '../../time_rules/domain/models/time_schedule.dart';
 import '../data/emergency_calls_repository.dart';
 
 class EmergencyCallsPage extends StatefulWidget {
@@ -27,17 +26,12 @@ class _EmergencyCallsPageState extends State<EmergencyCallsPage>
   CallType? _selectedHistoryFilter;
   bool _filterImportantOnly = false;
 
-  bool _hasDndAccess = true;
-  bool _hasPhonePermission = true;
-  bool _hasContactsPermission = true;
-
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 4, vsync: this);
+    _tabController = TabController(length: 3, vsync: this);
     _repository.initialize();
     _ruleEngine.initialize();
-    _refreshPermissions();
   }
 
   @override
@@ -45,19 +39,6 @@ class _EmergencyCallsPageState extends State<EmergencyCallsPage>
     _tabController.dispose();
     _simulatorPhoneController.dispose();
     super.dispose();
-  }
-
-  Future<void> _refreshPermissions() async {
-    final dnd = await _soundService.isDndAccessGranted();
-    final phone = await _soundService.isPhoneStatePermissionGranted();
-    final contacts = await _repository.isContactsPermissionGranted();
-    if (mounted) {
-      setState(() {
-        _hasDndAccess = dnd;
-        _hasPhonePermission = phone;
-        _hasContactsPermission = contacts;
-      });
-    }
   }
 
   Future<void> _importFromDeviceContacts() async {
@@ -356,9 +337,9 @@ class _EmergencyCallsPageState extends State<EmergencyCallsPage>
                   elevation: 0,
                   actions: [
                     IconButton(
-                      tooltip: 'Simulate Call',
+                      tooltip: 'Test Lab',
                       icon: const Icon(Icons.phone_in_talk_rounded, color: red),
-                      onPressed: () => _tabController.animateTo(3),
+                      onPressed: () => _tabController.animateTo(2),
                     ),
                     IconButton(
                       tooltip: 'Add VIP',
@@ -376,7 +357,6 @@ class _EmergencyCallsPageState extends State<EmergencyCallsPage>
                     tabAlignment: TabAlignment.start,
                     tabs: [
                       const Tab(icon: Icon(Icons.people_alt_rounded, size: 20), text: 'Contacts'),
-                      const Tab(icon: Icon(Icons.security_rounded, size: 20), text: 'Safeguards'),
                       Tab(
                         icon: Badge(
                           isLabelVisible: _repository.unreadMissedAlertsCount > 0,
@@ -406,7 +386,6 @@ class _EmergencyCallsPageState extends State<EmergencyCallsPage>
                       tabAlignment: TabAlignment.start,
                       tabs: [
                         const Tab(icon: Icon(Icons.people_alt_rounded, size: 20), text: 'Contacts'),
-                        const Tab(icon: Icon(Icons.security_rounded, size: 20), text: 'Safeguards'),
                         Tab(
                           icon: Badge(
                             isLabelVisible: _repository.unreadMissedAlertsCount > 0,
@@ -425,7 +404,6 @@ class _EmergencyCallsPageState extends State<EmergencyCallsPage>
                     controller: _tabController,
                     children: [
                       _buildContactsTab(isDark, red),
-                      _buildSafeguardsTab(isDark, red),
                       _buildCallHistoryTab(isDark, red),
                       _buildSimulatorTab(isDark, red),
                     ],
@@ -792,509 +770,7 @@ class _EmergencyCallsPageState extends State<EmergencyCallsPage>
   }
 
   // ─────────────────────────────────────────────────────────────────────────────
-  // TAB 2: SAFEGUARDS & RULES (Modern Settings Sections Pattern)
-  // ─────────────────────────────────────────────────────────────────────────────
-  Widget _buildSafeguardsTab(bool isDark, Color red) {
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(18, 16, 18, 90),
-      children: [
-        // ── Section 1: REPEAT CALLER OVERRIDES ──
-        _buildSettingsSectionHeader('REPEAT CALLER OVERRIDES', isDark),
-        const SizedBox(height: 8),
-        Container(
-          decoration: BoxDecoration(
-            color: isDark ? AppColors.darkCard : Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.lightBorder),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Master Toggle
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        color: red.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Icon(Icons.repeat_on_rounded, color: red, size: 20),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Emergency Repeated Calls',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 14.5,
-                              color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'Ring when same number calls repeatedly',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Switch.adaptive(
-                      value: _repository.repeatCallsEnabled,
-                      activeTrackColor: red,
-                      onChanged: (val) => _repository.updateSettings(repeatCallsEnabled: val),
-                    ),
-                  ],
-                ),
-              ),
-              Divider(height: 1, indent: 64, color: isDark ? AppColors.darkBorder : AppColors.lightBorder),
-
-              // Calls Threshold
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'Call Trigger Count',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w600,
-                            fontSize: 13,
-                            color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
-                          ),
-                        ),
-                        Text(
-                          '${_repository.requiredCallCount} calls',
-                          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: red),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      children: [2, 3, 4].map((count) {
-                        final isSel = _repository.requiredCallCount == count;
-                        return ChoiceChip(
-                          label: Text('$count calls'),
-                          selected: isSel,
-                          selectedColor: red,
-                          labelStyle: TextStyle(
-                            color: isSel ? Colors.white : (isDark ? AppColors.darkTextPrimary : const Color(0xFF334155)),
-                            fontWeight: FontWeight.w600,
-                            fontSize: 12,
-                          ),
-                          onSelected: (val) {
-                            if (val) _repository.updateSettings(requiredCallCount: count);
-                          },
-                        );
-                      }).toList(),
-                    ),
-                  ],
-                ),
-              ),
-              Divider(height: 1, indent: 16, color: isDark ? AppColors.darkBorder : AppColors.lightBorder),
-
-              // Time Window
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'Detection Time Window',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w600,
-                            fontSize: 13,
-                            color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
-                          ),
-                        ),
-                        Text(
-                          '${_repository.repeatWindowMinutes} min',
-                          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: red),
-                        ),
-                      ],
-                    ),
-                    SliderTheme(
-                      data: SliderTheme.of(context).copyWith(activeTrackColor: red, thumbColor: red),
-                      child: Slider(
-                        value: _repository.repeatWindowMinutes.toDouble(),
-                        min: 1,
-                        max: 15,
-                        divisions: 14,
-                        onChanged: (val) => _repository.updateSettings(repeatWindowMinutes: val.toInt()),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Divider(height: 1, indent: 16, color: isDark ? AppColors.darkBorder : AppColors.lightBorder),
-
-              // Override Duration
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'Override Duration',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w600,
-                            fontSize: 13,
-                            color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
-                          ),
-                        ),
-                        Text(
-                          '${_repository.temporaryOverrideMinutes} min',
-                          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: red),
-                        ),
-                      ],
-                    ),
-                    SliderTheme(
-                      data: SliderTheme.of(context).copyWith(activeTrackColor: red, thumbColor: red),
-                      child: Slider(
-                        value: _repository.temporaryOverrideMinutes.toDouble(),
-                        min: 1,
-                        max: 10,
-                        divisions: 9,
-                        onChanged: (val) => _repository.updateSettings(temporaryOverrideMinutes: val.toInt()),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Divider(height: 1, indent: 16, color: isDark ? AppColors.darkBorder : AppColors.lightBorder),
-
-              // Max Volume Toggle
-              SwitchListTile.adaptive(
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                title: const Text('Force 100% Volume on Override', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                subtitle: const Text('Ensures vital emergency calls are heard', style: TextStyle(fontSize: 11.5)),
-                value: _repository.maxVolumeOnEmergency,
-                activeTrackColor: red,
-                onChanged: (val) => _repository.updateSettings(maxVolumeOnEmergency: val),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 22),
-
-        // ── Section 2: TABLE & GESTURE SENSORS ──
-        _buildSettingsSectionHeader('TABLE & GESTURE SENSORS', isDark),
-        const SizedBox(height: 8),
-        Container(
-          decoration: BoxDecoration(
-            color: isDark ? AppColors.darkCard : Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.lightBorder),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Flip to silence toggle
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF0284C7).withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Icon(Icons.screen_rotation_rounded, color: Color(0xFF0284C7), size: 20),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Flip to Silence (Face Down)',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 14.5,
-                              color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'Placing phone on desk automatically mutes',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Switch.adaptive(
-                      value: _repository.flipToSilenceEnabled,
-                      activeTrackColor: const Color(0xFF0284C7),
-                      onChanged: (val) => _repository.setFlipToSilenceEnabled(val),
-                    ),
-                  ],
-                ),
-              ),
-              Divider(height: 1, indent: 64, color: isDark ? AppColors.darkBorder : AppColors.lightBorder),
-
-              // Silence mode on flip
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Target Sound Mode on Flip',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          fontSize: 13,
-                          color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
-                        ),
-                      ),
-                    ),
-                    Wrap(
-                      spacing: 6,
-                      children: [SilenceMode.silent, SilenceMode.vibrate].map((m) {
-                        final isSel = _repository.flipSilenceMode == m;
-                        return ChoiceChip(
-                          avatar: Icon(
-                            m == SilenceMode.silent ? Icons.volume_off_rounded : Icons.vibration_rounded,
-                            size: 14,
-                            color: isSel ? Colors.white : const Color(0xFF0284C7),
-                          ),
-                          label: Text(m.label),
-                          selected: isSel,
-                          selectedColor: const Color(0xFF0284C7),
-                          labelStyle: TextStyle(
-                            color: isSel ? Colors.white : (isDark ? AppColors.darkTextPrimary : const Color(0xFF334155)),
-                            fontWeight: FontWeight.w600,
-                            fontSize: 11.5,
-                          ),
-                          onSelected: (val) {
-                            if (val) _repository.setFlipSilenceMode(m);
-                          },
-                        );
-                      }).toList(),
-                    ),
-                  ],
-                ),
-              ),
-              Divider(height: 1, indent: 16, color: isDark ? AppColors.darkBorder : AppColors.lightBorder),
-
-              // Haptic feedback toggle
-              SwitchListTile.adaptive(
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                title: const Text('Haptic Vibration on Table Lock', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                subtitle: const Text('Confirms silent mode was activated on the table', style: TextStyle(fontSize: 11.5)),
-                value: _repository.flipVibrateFeedback,
-                activeTrackColor: const Color(0xFF0284C7),
-                onChanged: (val) => _repository.setFlipVibrateFeedback(val),
-              ),
-              Divider(height: 1, indent: 16, color: isDark ? AppColors.darkBorder : AppColors.lightBorder),
-
-              // Sensor Telemetry Status Row
-              Padding(
-                padding: const EdgeInsets.all(14),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: _repository.isCurrentlyFlipped
-                        ? const Color(0xFF10B981).withValues(alpha: 0.12)
-                        : (isDark ? Colors.white.withValues(alpha: 0.04) : const Color(0xFFF1F5F9)),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: _repository.isCurrentlyFlipped
-                          ? const Color(0xFF10B981).withValues(alpha: 0.3)
-                          : (isDark ? AppColors.darkBorder : AppColors.lightBorder),
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        _repository.isCurrentlyFlipped ? Icons.check_circle_rounded : Icons.sensors_rounded,
-                        color: _repository.isCurrentlyFlipped ? const Color(0xFF10B981) : Colors.blueGrey,
-                        size: 18,
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          _repository.isCurrentlyFlipped ? 'Face-Down on Table · Muted' : 'Sensor Ready (Accelerometer & Proximity active)',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
-                            color: _repository.isCurrentlyFlipped ? const Color(0xFF10B981) : (isDark ? AppColors.darkTextPrimary : AppColors.textPrimary),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 22),
-
-        // ── Section 3: PRIORITY CALLING & ALERTS ──
-        _buildSettingsSectionHeader('PRIORITY CALLS & ALERTS', isDark),
-        const SizedBox(height: 8),
-        Container(
-          decoration: BoxDecoration(
-            color: isDark ? AppColors.darkCard : Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.lightBorder),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Column(
-            children: [
-              SwitchListTile.adaptive(
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                title: const Text('Priority Calling for Favorites', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
-                subtitle: const Text('Allow calls from starred contacts & family members', style: TextStyle(fontSize: 11.5)),
-                value: _repository.priorityCallingEnabled,
-                activeTrackColor: const Color(0xFFF59E0B),
-                onChanged: (val) => _repository.updateSettings(priorityCallingEnabled: val),
-              ),
-              Divider(height: 1, indent: 16, color: isDark ? AppColors.darkBorder : AppColors.lightBorder),
-              SwitchListTile.adaptive(
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                title: const Text('Missed Call Summary After Silence', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
-                subtitle: const Text('Displays a notification of missed calls when silence routine concludes', style: TextStyle(fontSize: 11.5)),
-                value: _repository.missedCallAlertsEnabled,
-                activeTrackColor: const Color(0xFF6366F1),
-                onChanged: (val) => _repository.updateSettings(missedCallAlertsEnabled: val),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 22),
-
-        // ── Section 4: PRIVACY & PERMISSIONS ──
-        _buildSettingsSectionHeader('ON-DEVICE PRIVACY & ACCESS', isDark),
-        const SizedBox(height: 8),
-        _buildPermissionsAndPrivacyCard(isDark, red),
-      ],
-    );
-  }
-
-  Widget _buildSettingsSectionHeader(String title, bool isDark) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 4),
-      child: Text(
-        title,
-        style: TextStyle(
-          color: isDark ? AppColors.darkTextMuted : AppColors.textMuted,
-          fontSize: 11,
-          fontWeight: FontWeight.w800,
-          letterSpacing: 0.8,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildPermissionsAndPrivacyCard(bool isDark, Color red) {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: isDark ? AppColors.darkBorder : const Color(0xFFCBD5E1)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.privacy_tip_rounded, color: Color(0xFF0284C7), size: 20),
-              const SizedBox(width: 8),
-              Text(
-                'Android Permissions & Privacy Protection',
-                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Text(
-            'SilenceSync respects user privacy and handles call management safely on-device:\n'
-            '• Never blocks or rejects calls automatically.\n'
-            '• Call logs and numbers are processed strictly on device and never uploaded.\n'
-            '• Requires Do Not Disturb (DND) access to temporarily override quiet mode.',
-            style: TextStyle(fontSize: 12, height: 1.45, color: isDark ? AppColors.darkTextSecondary : const Color(0xFF475569)),
-          ),
-          const SizedBox(height: 14),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: _hasDndAccess ? const Color(0xFF10B981) : red,
-                  side: BorderSide(color: _hasDndAccess ? const Color(0xFF10B981) : red),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                ),
-                onPressed: () async {
-                  await _soundService.requestDndAccess();
-                  _refreshPermissions();
-                },
-                icon: Icon(_hasDndAccess ? Icons.check_circle_rounded : Icons.warning_rounded, size: 16),
-                label: Text(_hasDndAccess ? 'DND Granted' : 'Grant DND', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-              ),
-              OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: _hasPhonePermission ? const Color(0xFF10B981) : red,
-                  side: BorderSide(color: _hasPhonePermission ? const Color(0xFF10B981) : red),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                ),
-                onPressed: () async {
-                  await _soundService.requestPhoneStatePermission();
-                  _refreshPermissions();
-                },
-                icon: Icon(_hasPhonePermission ? Icons.check_circle_rounded : Icons.warning_rounded, size: 16),
-                label: Text(_hasPhonePermission ? 'Phone Perm OK' : 'Grant Phone', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-              ),
-              OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: _hasContactsPermission ? const Color(0xFF10B981) : red,
-                  side: BorderSide(color: _hasContactsPermission ? const Color(0xFF10B981) : red),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                ),
-                onPressed: () async {
-                  await _repository.requestContactsPermission();
-                  _refreshPermissions();
-                },
-                icon: Icon(_hasContactsPermission ? Icons.check_circle_rounded : Icons.warning_rounded, size: 16),
-                label: Text(_hasContactsPermission ? 'Contacts Perm OK' : 'Grant Contacts', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ─────────────────────────────────────────────────────────────────────────────
-  // TAB 3: CALL HISTORY & INSIGHTS
+  // TAB 2: CALL HISTORY & INSIGHTS
   // ─────────────────────────────────────────────────────────────────────────────
   Widget _buildCallHistoryTab(bool isDark, Color red) {
     final history = _repository.callHistory.where((c) {
@@ -1572,7 +1048,7 @@ class _EmergencyCallsPageState extends State<EmergencyCallsPage>
   }
 
   // ─────────────────────────────────────────────────────────────────────────────
-  // TAB 4: SIMULATOR & TEST LAB
+  // TAB 3: SIMULATOR & TEST LAB
   // ─────────────────────────────────────────────────────────────────────────────
   Widget _buildSimulatorTab(bool isDark, Color red) {
     final activeOverride = _ruleEngine.emergencyOverride;

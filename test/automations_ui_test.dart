@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:silencesync/features/calls/presentation/emergency_calls_page.dart';
+import 'package:silencesync/features/calls/presentation/widgets/safeguards_settings_section.dart';
+import 'package:silencesync/features/calls/data/emergency_calls_repository.dart';
 import 'package:silencesync/features/location/presentation/geofences_page.dart';
 import 'package:silencesync/features/meetings/presentation/meetings_page.dart';
 import 'package:silencesync/features/rules/presentation/rule_engine_page.dart';
@@ -93,7 +95,7 @@ void main() {
       expect(find.text('Whitelisted Contacts (0)'), findsOneWidget);
       expect(find.text('No Emergency Contacts Yet'), findsOneWidget);
       expect(find.text('Contacts'), findsOneWidget);
-      expect(find.text('Safeguards'), findsOneWidget);
+      expect(find.text('Call History'), findsOneWidget);
       expect(find.text('Test Lab'), findsOneWidget);
     });
 
@@ -140,6 +142,29 @@ void main() {
       expect(find.text('Paste Text'), findsOneWidget);
       expect(find.text('Sample Timetable Presets'), findsOneWidget);
       expect(find.text('University CS'), findsOneWidget);
+    });
+
+    testWidgets('renders SafeguardsSettingsSection in Settings with single time window and selective recovery notice', (tester) async {
+      final repo = EmergencyCallsRepository();
+      repo.initialize();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: SafeguardsSettingsSection(repository: repo),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('PRIORITY CALL SAFEGUARDS & SENSORS'), findsOneWidget);
+      expect(find.text('Emergency Repeat Calls'), findsOneWidget);
+      expect(find.text('Repeat Call Time Window'), findsOneWidget);
+      expect(find.text('Within 5 min'), findsOneWidget);
+      expect(find.text('Flip to Silence (Face-Down)'), findsOneWidget);
+      expect(find.textContaining('Smart Recovery: Audio will recover when kept straight ONLY if it was silenced due to flip'), findsOneWidget);
     });
   });
 }

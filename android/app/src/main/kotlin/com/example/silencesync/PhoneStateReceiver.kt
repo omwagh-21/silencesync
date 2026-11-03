@@ -64,6 +64,28 @@ class PhoneStateReceiver : BroadcastReceiver() {
         }
     }
 
+    private fun getSafeInt(prefs: android.content.SharedPreferences, key: String, defaultVal: Int): Int {
+        return try {
+            val v = prefs.all[key]
+            when (v) {
+                is Number -> v.toInt()
+                is String -> v.toIntOrNull() ?: defaultVal
+                else -> defaultVal
+            }
+        } catch (_: Exception) { defaultVal }
+    }
+
+    private fun numbersMatch(num1: String, num2: String): Boolean {
+        if (num1.isEmpty() || num2.isEmpty()) return false
+        if (num1 == num2) return true
+        val c1 = num1.takeLast(10)
+        val c2 = num2.takeLast(10)
+        if (c1.length >= 7 && c2.length >= 7) {
+            return c1 == c2 || c1.endsWith(c2) || c2.endsWith(c1)
+        }
+        return false
+    }
+
     private fun handleIncomingRinging(
         context: Context,
         audioManager: AudioManager,
@@ -72,8 +94,8 @@ class PhoneStateReceiver : BroadcastReceiver() {
     ) {
         val now = System.currentTimeMillis()
         val repeatEnabled = prefs.getBoolean("flutter.silencesync_repeat_calls_enabled", true)
-        val repeatWindowMins = (prefs.getLong("flutter.silencesync_repeat_window_minutes", 5L)).toInt()
-        val requiredCount = (prefs.getLong("flutter.silencesync_repeat_required_count", 2L)).toInt()
+        val repeatWindowMins = getSafeInt(prefs, "flutter.silencesync_repeat_window_minutes", 15)
+        val requiredCount = getSafeInt(prefs, "flutter.silencesync_repeat_required_count", 2)
         val vipBypassEnabled = prefs.getBoolean("flutter.silencesync_vip_bypass_enabled", true)
         val priorityCallingEnabled = prefs.getBoolean("flutter.silencesync_priority_calling_enabled", true)
         val vipJson = prefs.getString("flutter.silencesync_vip_contacts", null)
@@ -95,10 +117,7 @@ class PhoneStateReceiver : BroadcastReceiver() {
 
                     val vipPhone = obj.optString("phoneNumber", "").replace(Regex("[^0-9]"), "")
                     if (vipPhone.isNotEmpty()) {
-                        if (cleanIncoming == vipPhone ||
-                            (cleanIncoming.length >= 7 && vipPhone.endsWith(cleanIncoming)) ||
-                            (vipPhone.length >= 7 && cleanIncoming.endsWith(vipPhone))
-                        ) {
+                        if (numbersMatch(cleanIncoming, vipPhone)) {
                             matchedVipName = obj.optString("name", "VIP Contact")
                             matchedVipTag = obj.optString("relationshipTag", "Family")
                             val isFav = obj.optBoolean("isFavorite", false)
@@ -112,21 +131,47 @@ class PhoneStateReceiver : BroadcastReceiver() {
             }
         }
 
-        // 2. Check Repeat Caller Threshold
+        // 2. Check Repeat Caller Threshold using persistent sliding window
         var isRepeatThresholdMet = false
-        if (cleanIncoming.isNotEmpty()) {
-            val windowMillis = repeatWindowMins * 60 * 1000L
-            if (lastCallNumber == cleanIncoming && (now - lastCallTime) <= windowMillis) {
-                callCountInWindow++
-            } else {
-                lastCallNumber = cleanIncoming
-                callCountInWindow = 1
-            }
-            lastCallTime = now
+        var repeatCountForCaller = 1
+        val windowMillis = repeatWindowMins * 60 * 1000L
 
-            if (repeatEnabled && callCountInWindow >= requiredCount) {
-                isRepeatThresholdMet = true
+        val recentCallsJson = prefs.getString("flutter.silencesync_recent_calls_native", "[]") ?: "[]"
+        val updatedCallsArray = JSONArray()
+
+        try {
+            val existingCalls = JSONArray(recentCallsJson)
+            for (i in 0 until existingCalls.length()) {
+                val callObj = existingCalls.optJSONObject(i) ?: continue
+                val callTime = callObj.optLong("time", 0L)
+                val callNum = callObj.optString("number", "")
+
+                if ((now - callTime) <= windowMillis) {
+                    updatedCallsArray.put(callObj)
+                    if (cleanIncoming.isNotEmpty() && numbersMatch(cleanIncoming, callNum)) {
+                        repeatCountForCaller++
+                    } else if (cleanIncoming.isEmpty() && callNum.isEmpty()) {
+                        repeatCountForCaller++
+                    }
+                }
             }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error parsing recent calls: ${e.message}")
+        }
+
+        // Record current call
+        val currentCallObj = JSONObject().apply {
+            put("number", cleanIncoming)
+            put("time", now)
+        }
+        updatedCallsArray.put(currentCallObj)
+        prefs.edit().putString("flutter.silencesync_recent_calls_native", updatedCallsArray.toString()).apply()
+
+        callCountInWindow = repeatCountForCaller
+        Log.i(TAG, "Incoming call from '$cleanIncoming'. Repeat count in $repeatWindowMins min: $repeatCountForCaller (required: $requiredCount)")
+
+        if (repeatEnabled && repeatCountForCaller >= requiredCount) {
+            isRepeatThresholdMet = true
         }
 
         // 3. Trigger Emergency Sound Override if VIP or Repeat Threshold

@@ -14,6 +14,7 @@ import '../../time_rules/presentation/schedules_page.dart';
 import '../../time_rules/presentation/widgets/background_setup_banner.dart';
 import '../../ai_assistant/presentation/ai_assistant_page.dart';
 import '../../calls/presentation/emergency_calls_page.dart';
+import '../../calls/presentation/widgets/safeguards_settings_section.dart';
 import '../../calls/data/emergency_calls_repository.dart';
 import '../../../core/widgets/guest_guard_dialog.dart';
 
@@ -153,6 +154,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               _ProfileAndSettingsTab(
                 repository: _repository,
                 authRepository: _authRepository,
+                callsRepository: _callsRepository,
                 onNavigateToCalls: () => _navigateToTab(2),
               ),
                 ],
@@ -1908,11 +1910,13 @@ class _ActivityTimelineCard extends StatelessWidget {
 class _ProfileAndSettingsTab extends StatelessWidget {
   final ScheduleRepository repository;
   final AuthRepository authRepository;
+  final EmergencyCallsRepository callsRepository;
   final VoidCallback? onNavigateToCalls;
 
   const _ProfileAndSettingsTab({
     required this.repository,
     required this.authRepository,
+    required this.callsRepository,
     this.onNavigateToCalls,
   });
 
@@ -2325,6 +2329,12 @@ class _ProfileAndSettingsTab extends StatelessWidget {
               ],
             ),
           ),
+          const SizedBox(height: 20),
+
+          // Priority Call Safeguards & Sensor Controls (Moved from Calls to Settings)
+          SafeguardsSettingsSection(repository: callsRepository),
+          const SizedBox(height: 20),
+
           // Emergency Calls & VIP Whitelist Quick Link
           Container(
             padding: const EdgeInsets.all(20),
@@ -2347,7 +2357,7 @@ class _ProfileAndSettingsTab extends StatelessWidget {
                         color: const Color(0xFFE11D48).withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: const Icon(Icons.phone_in_talk_rounded, color: Color(0xFFE11D48), size: 22),
+                      child: const Icon(Icons.people_alt_rounded, color: Color(0xFFE11D48), size: 22),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -2355,7 +2365,7 @@ class _ProfileAndSettingsTab extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'EMERGENCY CALLS & VIP WHITELIST',
+                            'VIP CONTACTS & CALL HISTORY',
                             style: TextStyle(
                               color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
                               fontSize: 11,
@@ -2365,7 +2375,7 @@ class _ProfileAndSettingsTab extends StatelessWidget {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            'Priority Level 1 Bypass Rules',
+                            'Priority Whitelist & Missed Logs',
                             style: TextStyle(
                               color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
                               fontSize: 14,
@@ -2379,7 +2389,7 @@ class _ProfileAndSettingsTab extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  'Manage trusted contacts who can ring your phone during silence routines, plus repeat caller safeguard thresholds.',
+                  'Manage trusted contacts who can bypass silent mode, inspect incoming/missed emergency call records, and run real-time hardware tests.',
                   style: TextStyle(
                     color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
                     fontSize: 12.5,
@@ -2395,8 +2405,8 @@ class _ProfileAndSettingsTab extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(vertical: 12),
                     ),
                     onPressed: onNavigateToCalls,
-                    icon: const Icon(Icons.shield_rounded, size: 18),
-                    label: const Text('Manage Emergency Call Rules', style: TextStyle(fontWeight: FontWeight.w700)),
+                    icon: const Icon(Icons.person_search_rounded, size: 18),
+                    label: const Text('Manage Whitelist & Call History', style: TextStyle(fontWeight: FontWeight.w700)),
                   ),
                 ),
               ],

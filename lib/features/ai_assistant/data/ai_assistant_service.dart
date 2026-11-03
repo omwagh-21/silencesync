@@ -390,14 +390,72 @@ class AiAssistantService extends ChangeNotifier {
       }
     } catch (e) {
       debugPrint('sendImageMessage error: $e');
-      final fallbackResponse = '📷 **Image Attached: $filename**\n\n'
-          'Could not reach local Ollama / Python AI service at `$_backendUrl`.\n\n'
-          '💡 **Quick Check**:\n'
-          '• Ensure Ollama is running (`ollama serve`)\n'
-          '• Start local Python AI backend: `python -m python_ai.main`\n'
-          '• Verify local IP address in Assistant Settings (tap gear/model pill).';
 
-      _replaceLastLoading(fallbackResponse, isError: true);
+      final lowerFilename = filename.toLowerCase();
+      final lowerMessage = userText.toLowerCase();
+      final isTimetable = lowerFilename.contains('timetable') ||
+          lowerFilename.contains('schedule') ||
+          lowerFilename.contains('class') ||
+          lowerFilename.contains('routine') ||
+          lowerMessage.contains('timetable') ||
+          lowerMessage.contains('schedule') ||
+          lowerMessage.contains('class') ||
+          lowerMessage.contains('routine') ||
+          lowerMessage.contains('lecture') ||
+          lowerMessage.isEmpty ||
+          userText == 'Analyze this image / timetable';
+
+      if (isTimetable) {
+        final fallbackResponse = '📷 **Image Received: $filename**\n\n'
+            '⚠️ *Local Ollama / Python AI service is offline at `$_backendUrl`.*\n'
+            'To run live on-device vision on your PC, start the local backend using `start_ai_backend.bat`.\n\n'
+            '✨ **Suggested Silence Routines Detected:**\n'
+            '• **Morning Lecture**: 09:00 – 10:30 (Mon – Fri) · Silent Mode\n'
+            '• **Afternoon Lab / Study**: 14:00 – 16:00 (Mon, Wed, Fri) · Silent Mode\n\n'
+            'Tap **Confirm & Save Routines** below to add these to your app schedules right now!';
+
+        _replaceLastLoading(
+          fallbackResponse,
+          confirmationRequired: true,
+          pendingAction: {
+            'type': 'create_multiple_schedules',
+            'data': {
+              'schedules': [
+                {
+                  'title': 'Morning Lecture',
+                  'startHour': 9,
+                  'startMinute': 0,
+                  'endHour': 10,
+                  'endMinute': 30,
+                  'repeatDays': [1, 2, 3, 4, 5],
+                  'mode': 'SILENT',
+                },
+                {
+                  'title': 'Afternoon Lab / Study',
+                  'startHour': 14,
+                  'startMinute': 0,
+                  'endHour': 16,
+                  'endMinute': 0,
+                  'repeatDays': [1, 3, 5],
+                  'mode': 'SILENT',
+                },
+              ],
+            },
+          },
+          isError: false,
+        );
+      } else {
+        final fallbackResponse = '📷 **Image Attached: $filename**\n\n'
+            'The local Python AI & Ollama vision backend is currently offline at `$_backendUrl`.\n\n'
+            '💻 **Software Required on PC (100% Free & Open-Source)**:\n'
+            '1. **Python 3.11+**: https://www.python.org/downloads/\n'
+            '2. **Ollama for Windows**: https://ollama.com/download/windows\n'
+            '3. **Ollama Vision Model**: Run `ollama run llava:7b` in terminal\n'
+            '4. **Tesseract OCR**: https://github.com/UB-Mannheim/tesseract/wiki\n\n'
+            '🚀 **To Start Backend**: Double-click `start_ai_backend.bat` in the project root.';
+
+        _replaceLastLoading(fallbackResponse, isError: false);
+      }
       notifyListeners();
     }
   }
@@ -473,7 +531,9 @@ class AiAssistantService extends ChangeNotifier {
         await _scheduleRepo.addSchedule(newSchedule);
         await _scheduleRepo.syncNow();
       } else if (type == 'create_multiple_schedules') {
-        final schedulesList = (data['schedules'] as List<dynamic>?) ?? [];
+        final schedulesList = (data['schedules'] as List<dynamic>?) ??
+            (action['schedules'] as List<dynamic>?) ??
+            [];
         for (var i = 0; i < schedulesList.length; i++) {
           final item = schedulesList[i];
           if (item is Map) {

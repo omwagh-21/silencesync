@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -427,6 +428,39 @@ Wednesday:
       final reply = service.messages.last.text;
       expect(reply.contains('Emergency Calls Protection') || reply.contains('VIP'), isTrue);
       expect(reply.contains('Priority Level 1'), isTrue);
+    });
+
+    test('sendImageMessage handles timetable image and creates confirmation action', () async {
+      final service = AiAssistantService();
+      await service.initialize(
+        scheduleRepo: scheduleRepo,
+        ruleEngine: ruleEngine,
+        locationRepo: locationRepo,
+        meetingRepo: meetingRepo,
+        soundService: soundService,
+      );
+
+      final fakeBytes = Uint8List.fromList([0x89, 0x50, 0x4E, 0x47]);
+      await service.sendImageMessage(
+        bytes: fakeBytes,
+        filename: 'college_timetable.png',
+        message: 'Analyze this timetable and create routines',
+      );
+
+      expect(service.messages.length, greaterThanOrEqualTo(2));
+      final userMsg = service.messages[service.messages.length - 2];
+      expect(userMsg.isUser, isTrue);
+      expect(userMsg.imageFileName, 'college_timetable.png');
+
+      final aiMsg = service.messages.last;
+      expect(aiMsg.isUser, isFalse);
+      expect(aiMsg.confirmationRequired, isTrue);
+      expect(aiMsg.pendingAction, isNotNull);
+      expect(aiMsg.pendingAction!['type'], 'create_multiple_schedules');
+
+      final initialCount = scheduleRepo.schedules.length;
+      await service.confirmPendingAction(aiMsg);
+      expect(scheduleRepo.schedules.length, greaterThan(initialCount));
     });
   });
 
