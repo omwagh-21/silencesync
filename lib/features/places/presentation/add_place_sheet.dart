@@ -1,11 +1,11 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
-import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/theme/spacing.dart';
+import '../../../core/utils/map_tile_config.dart';
+import '../../../core/utils/runtime_utils.dart';
 import '../../../core/widgets/core_widgets.dart';
 import '../../location/data/location_repository.dart';
 import '../../time_rules/domain/models/time_schedule.dart';
@@ -80,7 +80,7 @@ class _AddPlaceSheetState extends State<AddPlaceSheet> {
     _nameController = TextEditingController(text: existing?.name ?? '');
     _addressController = TextEditingController(text: existing?.address ?? '');
     _searchController = TextEditingController();
-    _isTest = WidgetsBinding.instance.runtimeType.toString().toLowerCase().contains('test');
+    _isTest = isFlutterTestEnvironment;
 
     if (existing == null && _addressController.text.isEmpty && !_isTest) {
       _reverseGeocode(_lat, _lon);
@@ -89,27 +89,16 @@ class _AddPlaceSheetState extends State<AddPlaceSheet> {
 
   @override
   void dispose() {
+    _mapController.dispose();
     _nameController.dispose();
     _addressController.dispose();
     _searchController.dispose();
     super.dispose();
   }
 
-  String get _tileUrl {
-    switch (_mapStyle) {
-      case 'satellite':
-        return 'https://mt{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}';
-      case 'terrain':
-        return 'https://mt{s}.google.com/vt/lyrs=p&x={x}&y={y}&z={z}';
-      case 'osm':
-        return 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-      case 'roadmap':
-      default:
-        return 'https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}';
-    }
-  }
+  String get _tileUrl => MapTileConfig.tileUrl(_mapStyle);
 
-  List<String> get _subdomains => _mapStyle == 'osm' ? const [] : const ['0', '1', '2', '3'];
+  List<String> get _subdomains => MapTileConfig.subdomains(_mapStyle);
 
   Future<void> _reverseGeocode(double lat, double lon) async {
     try {
@@ -132,85 +121,12 @@ class _AddPlaceSheetState extends State<AddPlaceSheet> {
       return;
     }
     setState(() => _isSearching = true);
-
-    // 1. Komoot Photon search
-    try {
-      final uri = Uri.parse(
-        'https://photon.komoot.io/api/?q=${Uri.encodeComponent(q)}&limit=6',
-      );
-      final res = await http.get(uri).timeout(const Duration(seconds: 4));
-      if (res.statusCode == 200) {
-        final data = jsonDecode(res.body);
-        final features = data['features'] as List?;
-        if (features != null && features.isNotEmpty) {
-          final results = features.map<Map<String, dynamic>>((f) {
-            final coords = (f['geometry'] as Map<String, dynamic>?)?['coordinates'] as List?;
-            final lon = (coords?[0] as num?)?.toDouble() ?? 0.0;
-            final lat = (coords?[1] as num?)?.toDouble() ?? 0.0;
-            final props = f['properties'] as Map<String, dynamic>? ?? {};
-            final name = (props['name'] as String?) ?? q;
-            final street = props['street'] as String?;
-            final city = (props['city'] as String?) ?? (props['district'] as String?);
-            final country = props['country'] as String?;
-            final addressParts = [name, street, city, country]
-                .where((p) => p != null && p.isNotEmpty)
-                .toList();
-            return {
-              'name': name,
-              'address': addressParts.join(', '),
-              'latitude': lat,
-              'longitude': lon,
-            };
-          }).where((r) => r['latitude'] != 0.0 && r['longitude'] != 0.0).toList();
-
-          if (results.isNotEmpty && mounted) {
-            setState(() {
-              _searchResults = results;
-              _isSearching = false;
-            });
-            return;
-          }
-        }
-      }
-    } catch (_) {}
-
-    // 2. OpenStreetMap Nominatim fallback
-    try {
-      final uri = Uri.parse(
-        'https://nominatim.openstreetmap.org/search?q=${Uri.encodeComponent(q)}&format=json&limit=5&addressdetails=1',
-      );
-      final res = await http.get(
-        uri,
-        headers: {'User-Agent': 'QuiteTime-AndroidApp/1.0 (contact@quitetime.app)'},
-      ).timeout(const Duration(seconds: 5));
-      if (res.statusCode == 200) {
-        final List<dynamic> data = jsonDecode(res.body);
-        if (mounted) {
-          setState(() {
-            _searchResults = data.map((item) {
-              return {
-                'name': (item['name'] ??
-                        item['display_name']?.toString().split(',').first ??
-                        q)
-                    .toString(),
-                'address': (item['display_name'] ?? '').toString(),
-                'latitude': double.tryParse(item['lat']?.toString() ?? '0') ?? 0.0,
-                'longitude': double.tryParse(item['lon']?.toString() ?? '0') ?? 0.0,
-              };
-            }).where((r) => (r['latitude'] as double) != 0.0).toList();
-            _isSearching = false;
-          });
-        }
-        return;
-      }
-    } catch (_) {}
-
-    if (mounted) {
-      setState(() {
-        _isSearching = false;
-        _searchResults = [];
-      });
-    }
+    final results = await widget.locationRepo.searchPlaces(q);
+    if (!mounted) return;
+    setState(() {
+      _searchResults = results;
+      _isSearching = false;
+    });
   }
 
   Future<void> _useCurrentGps() async {

@@ -29,7 +29,6 @@ class AppColors {
   static const Color lightBackground = CustomConfig.lightBackgroundColor; // #F8FAFC
   static const Color lightSecondaryBg = Color(0xFFF1F5F9);              // Slate 100
   static const Color lightCard = CustomConfig.lightCardColor;             // #FFFFFF
-  static const Color lightCardElevated = CustomConfig.lightCardColor;     // #FFFFFF
   static const Color lightBorder = Color(0xFFE2E8F0);                   // Slate 200
   static const Color lightInputFill = Color(0xFFF1F5F9);                // Slate 100
 
@@ -56,10 +55,8 @@ class AppColors {
   static const ThemeColor mutedText = textMuted;
 
   static final ThemeColor background = ThemeColor.fromColors(lightBackground, darkBackground);
-  static final ThemeColor primaryBackground = background;
   static const ThemeColor secondaryBackground = ThemeColor(0xFFF1F5F9, darkSecondaryBg);
   static final ThemeColor card = ThemeColor.fromColors(lightCard, darkCard);
-  static const ThemeColor cardElevated = ThemeColor(0xFFFFFFFF, darkCardElevated);
   static const ThemeColor divider = ThemeColor(0xFFE2E8F0, darkBorder);
   static const ThemeColor border = divider;
   static const ThemeColor inputFill = ThemeColor(0xFFF1F5F9, darkInputFill);
@@ -67,16 +64,8 @@ class AppColors {
   // ---------------------------------------------------------------------------
   // BRAND & ACCENT COLORS
   // ---------------------------------------------------------------------------
-  static const Color primaryDark = CustomConfig.primaryDarkColor;
   static const Color darkPrimary = CustomConfig.darkPrimaryColor;
-  static const Color primaryLight = CustomConfig.darkPrimaryColor;
   static const Color secondary = CustomConfig.secondaryColor;
-  static const Color violetAccent = CustomConfig.primaryColor;
-  static const Color accentMint = CustomConfig.accentColor;
-  static const Color mintAccent = accentMint;
-  static const Color darkAccentMint = CustomConfig.darkAccentColor;
-  static const Color cyanAccent = accentMint;
-  static const Color infoBlue = CustomConfig.primaryColor;
 
   static final ThemeColor primary = ThemeColor.fromColors(CustomConfig.primaryColor, darkPrimary);
 
@@ -85,12 +74,8 @@ class AppColors {
   // ---------------------------------------------------------------------------
   static const Color success = CustomConfig.successColor;       // #16A34A
   static const Color accentGreen = CustomConfig.successColor;
-  static const Color greenLight = Color(0xFFDCFCE7);
-  static const Color greenDark = Color(0xFF15803D);
   static const Color warning = CustomConfig.warningColor;       // #D97706
-  static const Color warningOrange = CustomConfig.warningColor;
   static const Color error = CustomConfig.errorColor;           // #DC2626
-  static const Color errorRed = CustomConfig.errorColor;
 
   // ---------------------------------------------------------------------------
   // SOUND MODE COLORS
@@ -98,7 +83,6 @@ class AppColors {
   static const Color soundNormal = CustomConfig.soundNormalColor;   // #16A34A
   static const Color soundVibrate = CustomConfig.soundVibrateColor; // #D97706
   static const Color soundSilent = CustomConfig.soundSilentColor;   // #DC2626
-  static const Color soundDnd = CustomConfig.soundSilentColor;      // #DC2626
 
   static Color forSoundModeCode(String code) {
     switch (code.toUpperCase()) {
@@ -121,30 +105,4 @@ class AppColors {
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
-
-  static const LinearGradient darkPrimaryGradient = LinearGradient(
-    colors: [CustomConfig.darkPrimaryColor, CustomConfig.primaryColor],
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-  );
-
-  static const LinearGradient accentGlowGradient = LinearGradient(
-    colors: [CustomConfig.accentColor, CustomConfig.primaryDarkColor],
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-  );
-
-  static const LinearGradient cardGlowDark = LinearGradient(
-    colors: [Color(0xFF151F30), Color(0xFF151F30)],
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-  );
-
-  static Color primaryOf(BuildContext context) => primary(context);
-  static Color primaryColor(BuildContext context) => primary(context);
-  static Color mintOf(BuildContext context) =>
-      Theme.of(context).brightness == Brightness.dark ? darkAccentMint : accentMint;
-  static Color textPrimaryColor(BuildContext context) => textPrimary(context);
-  static Color textSecondaryColor(BuildContext context) => textSecondary(context);
-  static Color textMutedColor(BuildContext context) => textMuted(context);
 }

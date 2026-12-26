@@ -58,8 +58,6 @@ flutter:
 
   assets:
     - assets/images/silencesync_heritage_refresh.png
-    - assets/images/silencesync_logo.png
-    - assets/images/silencesync_splash.png
     - assets/images/avatar_1.jpg
     - assets/images/avatar_2.jpg
     - assets/images/avatar_3.jpg

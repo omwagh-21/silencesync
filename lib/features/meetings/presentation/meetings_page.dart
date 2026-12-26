@@ -283,9 +283,12 @@ class _MeetingsPageState extends State<MeetingsPage> {
         final meetings = _meetingRepo.meetings;
         final syncEnabled = _meetingRepo.calendarSyncEnabled;
 
-        return ListView(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 36),
-          children: [
+        return CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+              sliver: SliverList.list(
+                children: [
             if (!_hasCalendarPermission) ...[
               PermissionCard(
                 icon: Icons.calendar_today_outlined,
@@ -467,39 +470,51 @@ class _MeetingsPageState extends State<MeetingsPage> {
                 message: 'Sync your device calendar or add a meeting manually.',
                 actionLabel: 'Add Meeting',
                 onAction: () => _showAddEditMeetingSheet(),
+              ),
+                ],
+              ),
+            ),
+            if (meetings.isNotEmpty)
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 36),
+                sliver: SliverList.builder(
+                  itemCount: meetings.length,
+                  itemBuilder: (context, index) {
+                    final m = meetings[index];
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: MeetingCard(
+                        meeting: m,
+                        bufferMinutes: _meetingRepo.bufferMinutes,
+                        onToggle: (val) async {
+                          if (val &&
+                              (m.silenceMode == SilenceMode.silent ||
+                                  m.silenceMode == SilenceMode.dnd)) {
+                            final ok = await PermissionGuard.checkAndPromptDnd(
+                              context,
+                              routineTitle: m.title,
+                            );
+                            if (!ok) return;
+                          }
+                          await _meetingRepo.toggleMeeting(m.id, val);
+                        },
+                        onEdit: () => _showAddEditMeetingSheet(existing: m),
+                        onSimulate: () async {
+                          await _meetingRepo.simulateMeetingNow(m.id);
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('Simulating meeting "${m.title}".')),
+                            );
+                          }
+                        },
+                        onDelete: () => _meetingRepo.deleteMeeting(m.id),
+                      ),
+                    );
+                  },
+                ),
               )
             else
-              ...meetings.map((m) {
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: MeetingCard(
-                    meeting: m,
-                    bufferMinutes: _meetingRepo.bufferMinutes,
-                    onToggle: (val) async {
-                      if (val &&
-                          (m.silenceMode == SilenceMode.silent ||
-                              m.silenceMode == SilenceMode.dnd)) {
-                        final ok = await PermissionGuard.checkAndPromptDnd(
-                          context,
-                          routineTitle: m.title,
-                        );
-                        if (!ok) return;
-                      }
-                      await _meetingRepo.toggleMeeting(m.id, val);
-                    },
-                    onEdit: () => _showAddEditMeetingSheet(existing: m),
-                    onSimulate: () async {
-                      await _meetingRepo.simulateMeetingNow(m.id);
-                      if (mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text('Simulating meeting "${m.title}".')),
-                        );
-                      }
-                    },
-                    onDelete: () => _meetingRepo.deleteMeeting(m.id),
-                  ),
-                );
-              }),
+              const SliverToBoxAdapter(child: SizedBox(height: 36)),
           ],
         );
       },

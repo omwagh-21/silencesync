@@ -79,6 +79,7 @@ object AlarmHelper {
 
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val currentActiveId = prefs.getString(KEY_ACTIVE_SCHEDULE_ID, null)
+            var stateChanged = false
 
             if (activeSchedule != null) {
                 val newId = activeSchedule.getString("id")
@@ -88,14 +89,18 @@ object AlarmHelper {
                 if (currentActiveId != newId) {
                     Log.d(TAG, "Applying active schedule via check: $title ($silenceMode)")
                     SoundManager.applySilence(context, newId, title, silenceMode)
+                    stateChanged = true
                 }
             } else {
                 if (currentActiveId != null) {
                     Log.d(TAG, "Current schedule expired via check. Restoring sound...")
                     SoundManager.restoreSound(context)
+                    stateChanged = true
                 }
             }
-            SilenceSyncForegroundService.updateNotification(context)
+            if (stateChanged) {
+                SilenceSyncForegroundService.updateNotification(context)
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Error checking active schedule: ${e.message}", e)
         }
@@ -141,18 +146,19 @@ object AlarmHelper {
                 scheduleExactAlarm(context, alarmManager, id, title, silenceMode, nextEndCal.timeInMillis, false)
             }
 
-            // If we found an active schedule right now, trigger silence mode immediately
+            // If we found an active schedule right now, trigger silence mode only if not already active
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val currentActiveId = prefs.getString(KEY_ACTIVE_SCHEDULE_ID, null)
             if (currentlyActiveSchedule != null) {
-                Log.d(TAG, "Current time is within active schedule: ${currentlyActiveSchedule.optString("title")}")
                 val silenceMode = currentlyActiveSchedule.optString("mode", "SILENT")
                 val title = currentlyActiveSchedule.optString("title", "Routine")
                 val id = currentlyActiveSchedule.getString("id")
-                SoundManager.applySilence(context, id, title, silenceMode)
-            } else {
-                val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                if (prefs.getString(KEY_ACTIVE_SCHEDULE_ID, null) != null) {
-                    SoundManager.restoreSound(context)
+                if (currentActiveId != id) {
+                    Log.d(TAG, "Current time is within active schedule: $title")
+                    SoundManager.applySilence(context, id, title, silenceMode)
                 }
+            } else if (currentActiveId != null) {
+                SoundManager.restoreSound(context)
             }
 
             SilenceSyncForegroundService.updateNotification(context)

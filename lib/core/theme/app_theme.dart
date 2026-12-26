@@ -9,7 +9,6 @@ import 'spacing.dart';
 export 'app_colors.dart';
 export 'app_typography.dart';
 export 'spacing.dart';
-export 'app_card.dart';
 
 class ThemeController extends ChangeNotifier {
   static const String _themePrefKey = 'silencesync_theme_mode';

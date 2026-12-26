@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/services/activity_service.dart';
 import '../../../core/services/sound_scheduler_service.dart';
+import '../../../core/utils/json_utils.dart';
+import '../../../core/utils/phone_utils.dart';
 import '../../../custom_config.dart';
 import '../../rules/data/rule_engine_service.dart';
 import '../../time_rules/domain/models/time_schedule.dart';
@@ -355,9 +357,7 @@ class EmergencyCallsRepository extends ChangeNotifier {
   static const String _prefsRepeatCountKey = 'silencesync_repeat_required_count';
   static const String _prefsMaxVolKey = 'silencesync_max_vol_on_emergency';
   static const String _prefsVipBypassKey = 'silencesync_vip_bypass_enabled';
-  static const String _prefsPriorityCallingKey = 'silencesync_priority_calling_enabled';
   static const String _prefsMissedAlertsKey = 'silencesync_missed_alerts_enabled';
-  static const String _prefsEmergencyNotifKey = 'silencesync_emergency_notif_enabled';
   static const String _prefsTempOverrideKey = 'silencesync_temp_override_minutes';
   static const String _prefsCallHistoryKey = 'silencesync_call_history';
   static const String _prefsCallHistoryFullKey = 'silencesync_call_history_full';
@@ -385,9 +385,7 @@ class EmergencyCallsRepository extends ChangeNotifier {
   int _requiredCallCount = 2; // e.g., 2 calls within window triggers override
   bool _maxVolumeOnEmergency = true;
   bool _vipBypassEnabled = true;
-  bool _priorityCallingEnabled = true;
   bool _missedCallAlertsEnabled = true;
-  bool _emergencyNotificationEnabled = true;
   int _temporaryOverrideMinutes = 2;
 
   // Flip to Silence (Face-Down on Table)
@@ -411,10 +409,6 @@ class EmergencyCallsRepository extends ChangeNotifier {
   int get repeatWindowMinutes => _repeatWindowMinutes;
   int get requiredCallCount => _requiredCallCount;
   bool get maxVolumeOnEmergency => _maxVolumeOnEmergency;
-  bool get vipBypassEnabled => _vipBypassEnabled;
-  bool get priorityCallingEnabled => _priorityCallingEnabled;
-  bool get missedCallAlertsEnabled => _missedCallAlertsEnabled;
-  bool get emergencyNotificationEnabled => _emergencyNotificationEnabled;
   int get temporaryOverrideMinutes => _temporaryOverrideMinutes;
 
   bool get flipToSilenceEnabled => _flipToSilenceEnabled;
@@ -426,7 +420,6 @@ class EmergencyCallsRepository extends ChangeNotifier {
   bool get mutedContactsEnabled => _mutedContactsEnabled;
   bool get muteMessagesFromMutedContacts => _muteMessagesFromMutedContacts;
 
-  List<CallRecord> get recentCalls => List.unmodifiable(_recentCalls);
   List<CallHistoryEntry> get callHistory => List.unmodifiable(_callHistory);
   List<MissedCallAlert> get missedSilentAlerts => List.unmodifiable(_missedSilentAlerts);
 
@@ -443,9 +436,7 @@ class EmergencyCallsRepository extends ChangeNotifier {
       _requiredCallCount = prefs.getInt(_prefsRepeatCountKey) ?? 2;
       _maxVolumeOnEmergency = prefs.getBool(_prefsMaxVolKey) ?? true;
       _vipBypassEnabled = prefs.getBool(_prefsVipBypassKey) ?? true;
-      _priorityCallingEnabled = prefs.getBool(_prefsPriorityCallingKey) ?? true;
       _missedCallAlertsEnabled = prefs.getBool(_prefsMissedAlertsKey) ?? true;
-      _emergencyNotificationEnabled = prefs.getBool(_prefsEmergencyNotifKey) ?? true;
       _temporaryOverrideMinutes = prefs.getInt(_prefsTempOverrideKey) ?? 2;
 
       _flipToSilenceEnabled = prefs.getBool(_prefsFlipEnabledKey) ?? true;
@@ -458,7 +449,7 @@ class EmergencyCallsRepository extends ChangeNotifier {
 
       final mutedJson = prefs.getString(_prefsMutedContactsKey);
       if (mutedJson != null && mutedJson.isNotEmpty) {
-        final List<dynamic> list = jsonDecode(mutedJson);
+        final List<dynamic> list = await decodeJsonAsync(mutedJson) as List<dynamic>;
         _mutedContacts = list.map((e) => MutedContact.fromJson(e as Map<String, dynamic>)).toList();
       } else {
         _mutedContacts = [];
@@ -473,7 +464,7 @@ class EmergencyCallsRepository extends ChangeNotifier {
 
       final vipJson = prefs.getString(_prefsVipKey);
       if (vipJson != null && vipJson.isNotEmpty) {
-        final List<dynamic> list = jsonDecode(vipJson);
+        final List<dynamic> list = await decodeJsonAsync(vipJson) as List<dynamic>;
         _vipContacts = list.map((e) => VipContact.fromJson(e as Map<String, dynamic>)).toList();
         // Purge any dummy sample contacts from previously saved preferences
         _vipContacts.removeWhere((c) =>
@@ -492,7 +483,7 @@ class EmergencyCallsRepository extends ChangeNotifier {
       // Load sliding window call timestamps
       final callsJson = prefs.getString(_prefsCallHistoryKey);
       if (callsJson != null && callsJson.isNotEmpty) {
-        final List<dynamic> list = jsonDecode(callsJson);
+        final List<dynamic> list = await decodeJsonAsync(callsJson) as List<dynamic>;
         final cutoff = DateTime.now().subtract(Duration(minutes: _repeatWindowMinutes * 2));
         _recentCalls.clear();
         for (final item in list) {
@@ -506,7 +497,7 @@ class EmergencyCallsRepository extends ChangeNotifier {
       // Load full call history log
       final historyJson = prefs.getString(_prefsCallHistoryFullKey);
       if (historyJson != null && historyJson.isNotEmpty) {
-        final List<dynamic> list = jsonDecode(historyJson);
+        final List<dynamic> list = await decodeJsonAsync(historyJson) as List<dynamic>;
         _callHistory.clear();
         _callHistory.addAll(list.map((e) => CallHistoryEntry.fromJson(e as Map<String, dynamic>)));
         _callHistory.removeWhere((c) => c.id.startsWith('call_init_'));
@@ -518,7 +509,7 @@ class EmergencyCallsRepository extends ChangeNotifier {
       // Load missed silent calls
       final missedJson = prefs.getString(_prefsMissedSilentKey);
       if (missedJson != null && missedJson.isNotEmpty) {
-        final List<dynamic> list = jsonDecode(missedJson);
+        final List<dynamic> list = await decodeJsonAsync(missedJson) as List<dynamic>;
         _missedSilentAlerts.clear();
         _missedSilentAlerts.addAll(list.map((e) => MissedCallAlert.fromJson(e as Map<String, dynamic>)));
       }
@@ -535,7 +526,6 @@ class EmergencyCallsRepository extends ChangeNotifier {
   Future<bool> isContactsPermissionGranted() => _soundService.isContactsPermissionGranted();
   Future<bool> requestContactsPermission() => _soundService.requestContactsPermission();
   Future<Map<String, String>?> pickContactFromDevice() => _soundService.pickContactFromDevice();
-  Future<List<Map<String, String>>> getDeviceContacts() => _soundService.getDeviceContacts();
 
   // Flip to Silence (Face-Down on Table) Methods
   Future<void> setFlipToSilenceEnabled(bool enabled) async {
@@ -569,34 +559,25 @@ class EmergencyCallsRepository extends ChangeNotifier {
   }
 
   /// Normalizes phone number by removing spaces, parentheses, dashes and plus symbols for reliable matching.
-  static String normalizeNumber(String number) {
-    return number.replaceAll(RegExp(r'[^0-9]'), '');
-  }
+  static String normalizeNumber(String number) => PhoneUtils.normalize(number);
 
-  String normalizePhone(String number) => normalizeNumber(number);
+  String normalizePhone(String number) => PhoneUtils.normalize(number);
 
   bool isVip(String number) => findMatchingVip(number) != null;
 
   void setRepeatCallsEnabled(bool enabled) => updateSettings(repeatCallsEnabled: enabled);
   void setRepeatCallIntervalMinutes(int minutes) => updateSettings(repeatWindowMinutes: minutes);
   void setRequiredCallCount(int count) => updateSettings(requiredCallCount: count);
-  void setPriorityCallingEnabled(bool enabled) => updateSettings(priorityCallingEnabled: enabled);
   void setMissedCallAlertsEnabled(bool enabled) => updateSettings(missedCallAlertsEnabled: enabled);
 
   /// Checks if an incoming phone number matches a VIP contact.
   VipContact? findMatchingVip(String incomingNumber) {
     if (!_vipBypassEnabled) return null;
-    final normalizedIncoming = normalizeNumber(incomingNumber);
-    if (normalizedIncoming.isEmpty) return null;
+    if (PhoneUtils.normalize(incomingNumber).isEmpty) return null;
 
     for (final vip in _vipContacts) {
       if (!vip.isEnabled) continue;
-      final normalizedVip = normalizeNumber(vip.phoneNumber);
-      if (normalizedVip.isEmpty) continue;
-
-      if (normalizedIncoming == normalizedVip ||
-          (normalizedIncoming.length >= 7 && normalizedVip.endsWith(normalizedIncoming)) ||
-          (normalizedVip.length >= 7 && normalizedIncoming.endsWith(normalizedVip))) {
+      if (PhoneUtils.numbersMatch(incomingNumber, vip.phoneNumber)) {
         return vip;
       }
     }
@@ -605,8 +586,7 @@ class EmergencyCallsRepository extends ChangeNotifier {
 
   /// Identifies if a caller qualifies as an Important Caller (repeated calls or high frequency).
   bool isImportantCaller(String incomingNumber) {
-    final normalized = normalizeNumber(incomingNumber);
-    if (normalized.isEmpty) return false;
+    if (PhoneUtils.normalize(incomingNumber).isEmpty) return false;
 
     // Check VIP or favorite
     final vip = findMatchingVip(incomingNumber);
@@ -615,12 +595,9 @@ class EmergencyCallsRepository extends ChangeNotifier {
     }
 
     // Check prior call frequency in history
-    final historyCount = _callHistory.where((c) {
-      final cNorm = normalizeNumber(c.phoneNumber);
-      return cNorm == normalized ||
-          (cNorm.length >= 7 && normalized.endsWith(cNorm)) ||
-          (normalized.length >= 7 && cNorm.endsWith(normalized));
-    }).length;
+    final historyCount = _callHistory
+        .where((c) => PhoneUtils.numbersMatch(incomingNumber, c.phoneNumber))
+        .length;
 
     return historyCount >= 2;
   }
@@ -866,9 +843,7 @@ class EmergencyCallsRepository extends ChangeNotifier {
     int? requiredCallCount,
     bool? maxVolumeOnEmergency,
     bool? vipBypassEnabled,
-    bool? priorityCallingEnabled,
     bool? missedCallAlertsEnabled,
-    bool? emergencyNotificationEnabled,
     int? temporaryOverrideMinutes,
   }) async {
     if (repeatCallsEnabled != null) _repeatCallsEnabled = repeatCallsEnabled;
@@ -876,9 +851,7 @@ class EmergencyCallsRepository extends ChangeNotifier {
     if (requiredCallCount != null) _requiredCallCount = requiredCallCount;
     if (maxVolumeOnEmergency != null) _maxVolumeOnEmergency = maxVolumeOnEmergency;
     if (vipBypassEnabled != null) _vipBypassEnabled = vipBypassEnabled;
-    if (priorityCallingEnabled != null) _priorityCallingEnabled = priorityCallingEnabled;
     if (missedCallAlertsEnabled != null) _missedCallAlertsEnabled = missedCallAlertsEnabled;
-    if (emergencyNotificationEnabled != null) _emergencyNotificationEnabled = emergencyNotificationEnabled;
     if (temporaryOverrideMinutes != null) _temporaryOverrideMinutes = temporaryOverrideMinutes;
 
     notifyListeners();
@@ -889,9 +862,7 @@ class EmergencyCallsRepository extends ChangeNotifier {
     await prefs.setInt(_prefsRepeatCountKey, _requiredCallCount);
     await prefs.setBool(_prefsMaxVolKey, _maxVolumeOnEmergency);
     await prefs.setBool(_prefsVipBypassKey, _vipBypassEnabled);
-    await prefs.setBool(_prefsPriorityCallingKey, _priorityCallingEnabled);
     await prefs.setBool(_prefsMissedAlertsKey, _missedCallAlertsEnabled);
-    await prefs.setBool(_prefsEmergencyNotifKey, _emergencyNotificationEnabled);
     await prefs.setInt(_prefsTempOverrideKey, _temporaryOverrideMinutes);
   }
 
@@ -1007,17 +978,11 @@ class EmergencyCallsRepository extends ChangeNotifier {
 
   MutedContact? findMatchingMutedContact(String incomingNumber) {
     if (!_mutedContactsEnabled) return null;
-    final normalizedIncoming = normalizeNumber(incomingNumber);
-    if (normalizedIncoming.isEmpty) return null;
+    if (PhoneUtils.normalize(incomingNumber).isEmpty) return null;
 
     for (final contact in _mutedContacts) {
       if (!contact.isEnabled) continue;
-      final normalized = normalizeNumber(contact.phoneNumber);
-      if (normalized.isEmpty) continue;
-
-      if (normalizedIncoming == normalized ||
-          (normalizedIncoming.length >= 7 && normalized.endsWith(normalizedIncoming)) ||
-          (normalized.length >= 7 && normalizedIncoming.endsWith(normalized))) {
+      if (PhoneUtils.numbersMatch(incomingNumber, contact.phoneNumber)) {
         return contact;
       }
     }

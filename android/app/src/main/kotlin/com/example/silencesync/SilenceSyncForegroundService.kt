@@ -11,7 +11,9 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -27,6 +29,12 @@ class SilenceSyncForegroundService : Service() {
         const val ACTION_STOP = "com.example.silencesync.ACTION_STOP_SERVICE"
         const val ACTION_UPDATE_NOTIFICATION = "com.example.silencesync.ACTION_UPDATE_NOTIFICATION"
 
+        private val mainHandler = Handler(Looper.getMainLooper())
+
+        @Volatile
+        private var activeInstance: SilenceSyncForegroundService? = null
+
+        @Volatile
         var isRunning: Boolean = false
             private set
 
@@ -58,24 +66,24 @@ class SilenceSyncForegroundService : Service() {
 
         fun updateNotification(context: Context) {
             if (!isRunning) return
-            val intent = Intent(context, SilenceSyncForegroundService::class.java).apply {
-                action = ACTION_UPDATE_NOTIFICATION
-            }
-            try {
-                context.startService(intent)
-            } catch (e: Exception) {
-                Log.d(TAG, "Could not send update intent: ${e.message}")
+            val instance = activeInstance ?: return
+            mainHandler.post {
+                if (activeInstance === instance && isRunning) {
+                    instance.updateForegroundNotification()
+                }
             }
         }
     }
 
     private var timeTickReceiver: BroadcastReceiver? = null
+    private var lastNotificationKey: String? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         Log.d(TAG, "SilenceSyncForegroundService onCreate")
+        activeInstance = this
         isRunning = true
         createNotificationChannel()
         startAsForeground()
@@ -89,16 +97,25 @@ class SilenceSyncForegroundService : Service() {
 
         if (action == ACTION_STOP) {
             isRunning = false
+            activeInstance = null
+            lastNotificationKey = null
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
         }
 
+        activeInstance = this
         isRunning = true
-        updateForegroundNotification()
+
+        // Only refresh the notification for update actions; never re-enter schedule checks.
+        if (action == ACTION_UPDATE_NOTIFICATION) {
+            updateForegroundNotification()
+            return START_STICKY
+        }
 
         // Ensure current schedule is synchronized with ringer
         AlarmHelper.checkAndApplyCurrentSchedule(applicationContext)
+        updateForegroundNotification()
 
         return START_STICKY
     }
@@ -153,7 +170,8 @@ class SilenceSyncForegroundService : Service() {
     }
 
     private fun startAsForeground() {
-        val notification = buildServiceNotification()
+        val (key, notification) = buildServiceNotificationWithKey()
+        lastNotificationKey = key
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {
@@ -163,7 +181,9 @@ class SilenceSyncForegroundService : Service() {
 
     fun updateForegroundNotification() {
         try {
-            val notification = buildServiceNotification()
+            val (key, notification) = buildServiceNotificationWithKey()
+            if (key == lastNotificationKey) return
+            lastNotificationKey = key
             val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             notificationManager.notify(NOTIFICATION_ID, notification)
         } catch (e: Exception) {
@@ -171,7 +191,7 @@ class SilenceSyncForegroundService : Service() {
         }
     }
 
-    private fun buildServiceNotification(): Notification {
+    private fun buildServiceNotificationWithKey(): Pair<String, Notification> {
         val prefs = getSharedPreferences(AlarmHelper.PREFS_NAME, Context.MODE_PRIVATE)
         val activeId = prefs.getString(AlarmHelper.KEY_ACTIVE_SCHEDULE_ID, null)
         val activeTitle = prefs.getString(AlarmHelper.KEY_ACTIVE_SCHEDULE_TITLE, null)
@@ -186,6 +206,9 @@ class SilenceSyncForegroundService : Service() {
                 }
             }
         } catch (_: Exception) {}
+
+        val ringerMode = SoundManager.getCurrentRingerMode(this)
+        val key = "$activeId|$activeTitle|$enabledCount|$ringerMode"
 
         // Launch app on notification tap
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
@@ -204,9 +227,8 @@ class SilenceSyncForegroundService : Service() {
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
 
         if (activeId != null) {
-            val mode = SoundManager.getCurrentRingerMode(this)
             builder.setContentTitle("SilenceSync: ${activeTitle ?: "Routine"} Active")
-                .setContentText("Phone mode: $mode · Tap to manage or restore sound")
+                .setContentText("Phone mode: $ringerMode · Tap to manage or restore sound")
 
             // Quick Restore Sound button right in notification
             val restoreIntent = Intent(this, ScheduleAlarmReceiver::class.java).apply {
@@ -224,18 +246,21 @@ class SilenceSyncForegroundService : Service() {
                 restorePendingIntent
             )
         } else {
-            val ringerMode = SoundManager.getCurrentRingerMode(this)
             builder.setContentTitle("SilenceSync Background Monitor Active")
                 .setContentText("Monitoring $enabledCount routine(s) in background · Phone in $ringerMode mode")
         }
 
-        return builder.build()
+        return Pair(key, builder.build())
     }
 
     override fun onDestroy() {
         super.onDestroy()
         Log.d(TAG, "SilenceSyncForegroundService onDestroy")
         isRunning = false
+        if (activeInstance === this) {
+            activeInstance = null
+        }
+        lastNotificationKey = null
         FlipToSilenceManager.getInstance().stopListening()
         unregisterTimeTickReceiver()
     }

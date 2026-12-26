@@ -105,8 +105,10 @@ class _SplashScreenState extends State<SplashScreen>
                         padding: const EdgeInsets.all(Spacing.md),
                         child: Image.asset(
                           'assets/images/silencesync_heritage_refresh.png',
+                          cacheWidth: (96 * MediaQuery.devicePixelRatioOf(context)).round().clamp(64, 512),
+                          cacheHeight: (96 * MediaQuery.devicePixelRatioOf(context)).round().clamp(64, 512),
                           fit: BoxFit.contain,
-                          filterQuality: FilterQuality.high,
+                          filterQuality: FilterQuality.medium,
                           errorBuilder: (context, error, stackTrace) => Icon(
                             Icons.volume_off_rounded,
                             size: 44,
@@ -159,13 +161,11 @@ class _SplashScreenState extends State<SplashScreen>
                       // Subtle linear loading bar
                       SizedBox(
                         width: 120,
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(2),
-                          child: LinearProgressIndicator(
-                            minHeight: 3,
-                            backgroundColor: borderColor,
-                            valueColor: AlwaysStoppedAnimation<Color>(primaryAccent),
-                          ),
+                        child: LinearProgressIndicator(
+                          minHeight: 3,
+                          borderRadius: const BorderRadius.all(Radius.circular(2)),
+                          backgroundColor: borderColor,
+                          valueColor: AlwaysStoppedAnimation<Color>(primaryAccent),
                         ),
                       ),
                     ],

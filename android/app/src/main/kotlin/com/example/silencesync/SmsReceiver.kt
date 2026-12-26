@@ -17,16 +17,8 @@ class SmsReceiver : BroadcastReceiver() {
         private const val TAG = "SmsReceiver"
         private const val PREFS_NAME = "FlutterSharedPreferences"
 
-        private fun numbersMatch(num1: String, num2: String): Boolean {
-            if (num1.isEmpty() || num2.isEmpty()) return false
-            if (num1 == num2) return true
-            val c1 = num1.takeLast(10)
-            val c2 = num2.takeLast(10)
-            if (c1.length >= 7 && c2.length >= 7) {
-                return c1 == c2 || c1.endsWith(c2) || c2.endsWith(c1)
-            }
-            return false
-        }
+        private fun numbersMatch(num1: String, num2: String): Boolean =
+            PhoneUtils.numbersMatch(num1, num2)
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -48,7 +40,7 @@ class SmsReceiver : BroadcastReceiver() {
 
             for (sms in messages) {
                 val sender = sms.originatingAddress ?: continue
-                val cleanSender = sender.replace(Regex("[^0-9]"), "")
+                val cleanSender = PhoneUtils.normalizeDigits(sender)
                 if (cleanSender.isEmpty()) continue
 
                 val array = JSONArray(mutedContactsJson)
@@ -56,7 +48,7 @@ class SmsReceiver : BroadcastReceiver() {
                     val obj = array.getJSONObject(i)
                     if (!obj.optBoolean("isEnabled", true)) continue
 
-                    val mutedPhone = obj.optString("phoneNumber", "").replace(Regex("[^0-9]"), "")
+                    val mutedPhone = PhoneUtils.normalizeDigits(obj.optString("phoneNumber", ""))
                     if (mutedPhone.isNotEmpty() && numbersMatch(cleanSender, mutedPhone)) {
                         val contactName = obj.optString("name", cleanSender)
                         Log.i(TAG, "Muting incoming SMS notification from muted contact: $contactName ($cleanSender)")

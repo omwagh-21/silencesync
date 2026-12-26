@@ -14,10 +14,13 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.CalendarContract
 import android.provider.ContactsContract
 import android.provider.Settings
 import android.util.Log
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import android.app.Activity
@@ -57,12 +60,38 @@ class SoundSchedulerPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Act
     private var pendingPickerResult: MethodChannel.Result? = null
     private var channel: MethodChannel? = null
     private var locationListener: LocationListener? = null
+    private var isMonitoringLocations = false
+    private val activeSingleShotListeners = mutableListOf<LocationListener>()
+    private var singleShotTimeoutRunnable: Runnable? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var backgroundExecutor: ExecutorService? = null
+    @Volatile
+    private var isEngineAttached = false
+
+    private fun getExecutor(): ExecutorService {
+        val existing = backgroundExecutor
+        if (existing != null && !existing.isShutdown) return existing
+        return Executors.newSingleThreadExecutor().also { backgroundExecutor = it }
+    }
+
+    private fun cancelSingleShotLocationRequests(lm: LocationManager?) {
+        singleShotTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+        singleShotTimeoutRunnable = null
+        if (activeSingleShotListeners.isNotEmpty()) {
+            for (listener in activeSingleShotListeners) {
+                try { lm?.removeUpdates(listener) } catch (_: Exception) {}
+            }
+            activeSingleShotListeners.clear()
+        }
+    }
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         context = binding.applicationContext
         channel = MethodChannel(binding.binaryMessenger, CHANNEL_NAME)
         channel?.setMethodCallHandler(this)
         activeChannel = channel
+        isEngineAttached = true
+        getExecutor()
     }
 
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {
@@ -171,12 +200,20 @@ class SoundSchedulerPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Act
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        isEngineAttached = false
         val lm = context?.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
         locationListener?.let { lm?.removeUpdates(it) }
         locationListener = null
+        isMonitoringLocations = false
+        cancelSingleShotLocationRequests(lm)
+        if (activeChannel === channel) {
+            activeChannel = null
+        }
         channel?.setMethodCallHandler(null)
         channel = null
         context = null
+        backgroundExecutor?.shutdownNow()
+        backgroundExecutor = null
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -355,38 +392,6 @@ class SoundSchedulerPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Act
                 }
             }
 
-            "getDeviceContacts" -> {
-                val contactsList = mutableListOf<Map<String, String>>()
-                try {
-                    val cursor = ctx.contentResolver.query(
-                        ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-                        arrayOf(
-                            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
-                            ContactsContract.CommonDataKinds.Phone.NUMBER
-                        ),
-                        null, null,
-                        ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " ASC"
-                    )
-                    cursor?.use {
-                        val nameIdx = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
-                        val numIdx = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
-                        val seen = mutableSetOf<String>()
-                        while (it.moveToNext()) {
-                            val name = if (nameIdx >= 0) it.getString(nameIdx) ?: "" else ""
-                            val number = if (numIdx >= 0) it.getString(numIdx) ?: "" else ""
-                            val clean = number.replace(Regex("[^0-9+]"), "")
-                            if (clean.isNotEmpty() && !seen.contains(clean)) {
-                                seen.add(clean)
-                                contactsList.add(mapOf("name" to name, "phoneNumber" to number))
-                            }
-                        }
-                    }
-                } catch (e: Exception) {
-                    Log.e("SoundSchedulerPlugin", "Failed reading contacts: ${e.message}")
-                }
-                result.success(contactsList)
-            }
-
             "setFlipToSilenceEnabled" -> {
                 val enabled = call.argument<Boolean>("enabled") ?: true
                 val mode = call.argument<String>("mode") ?: "SILENT"
@@ -404,13 +409,7 @@ class SoundSchedulerPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Act
                 result.success(true)
             }
 
-            "isFlipToSilenceEnabled" -> {
-                val prefs = ctx.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
-                result.success(prefs.getBoolean(FlipToSilenceManager.PREFS_FLIP_ENABLED, true))
-            }
-
             "checkAndApplyScheduleNow" -> {
-                AlarmHelper.checkAndApplyCurrentSchedule(ctx)
                 AlarmHelper.rescheduleAll(ctx)
                 result.success(true)
             }
@@ -460,10 +459,6 @@ class SoundSchedulerPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Act
                 result.success(statusMap)
             }
 
-            "getCurrentRingerMode" -> {
-                result.success(SoundManager.getCurrentRingerMode(ctx))
-            }
-
             "setRingerMode" -> {
                 val mode = call.argument<String>("mode") ?: "NORMAL"
                 val success = SoundManager.setImmediateRingerMode(ctx, mode)
@@ -477,11 +472,20 @@ class SoundSchedulerPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Act
 
             "syncSchedules" -> {
                 val schedulesJson = call.argument<String>("schedulesJson") ?: "[]"
-                AlarmHelper.saveSchedules(ctx, schedulesJson)
-                if (AlarmHelper.isBackgroundServiceEnabled(ctx)) {
-                    SilenceSyncForegroundService.startService(ctx)
+                val appCtx = ctx.applicationContext
+                getExecutor().execute {
+                    AlarmHelper.saveSchedules(appCtx, schedulesJson)
+                    val shouldStartService =
+                        AlarmHelper.isBackgroundServiceEnabled(appCtx) && !SilenceSyncForegroundService.isRunning
+                    mainHandler.post {
+                        if (shouldStartService) {
+                            SilenceSyncForegroundService.startService(appCtx)
+                        }
+                        if (isEngineAttached) {
+                            result.success(true)
+                        }
+                    }
                 }
-                result.success(true)
             }
 
             "getActiveScheduleState" -> {
@@ -594,33 +598,48 @@ class SoundSchedulerPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Act
                         }
                     }
 
-                    // Request fresh active hardware GPS & Network location updates to calibrate accuracy
-                    val activeProviders = listOfNotNull(
-                        if (locationManager?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true) LocationManager.GPS_PROVIDER else null,
-                        if (locationManager?.isProviderEnabled(LocationManager.NETWORK_PROVIDER) == true) LocationManager.NETWORK_PROVIDER else null
-                    )
-                    for (p in activeProviders) {
-                        try {
+                    val nowElapsedNanos = SystemClock.elapsedRealtimeNanos()
+                    val bestAgeMs = bestLocation?.let {
+                        (nowElapsedNanos - it.elapsedRealtimeNanos) / 1_000_000L
+                    } ?: Long.MAX_VALUE
+                    val needsActiveRefresh = bestLocation == null || bestAgeMs > 30_000L || bestLocation.accuracy > 50f
+
+                    // Avoid stacking overlapping high-frequency single-shot GPS listeners
+                    if (needsActiveRefresh && activeSingleShotListeners.isEmpty() && locationManager != null) {
+                        val activeProviders = listOfNotNull(
+                            if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) LocationManager.GPS_PROVIDER else null,
+                            if (locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) LocationManager.NETWORK_PROVIDER else null
+                        )
+                        if (activeProviders.isNotEmpty()) {
                             val singleListener = object : LocationListener {
                                 override fun onLocationChanged(loc: Location) {
-                                    try { locationManager?.removeUpdates(this) } catch (_: Exception) {}
-                                    channel?.invokeMethod("onLocationChanged", mapOf(
-                                        "latitude" to loc.latitude,
-                                        "longitude" to loc.longitude,
-                                        "accuracy" to loc.accuracy.toDouble(),
-                                        "provider" to (loc.provider ?: "gps")
-                                    ))
+                                    cancelSingleShotLocationRequests(locationManager)
+                                    if (isEngineAttached) {
+                                        channel?.invokeMethod("onLocationChanged", mapOf(
+                                            "latitude" to loc.latitude,
+                                            "longitude" to loc.longitude,
+                                            "accuracy" to loc.accuracy.toDouble(),
+                                            "provider" to (loc.provider ?: "gps")
+                                        ))
+                                    }
                                 }
                                 @Deprecated("Deprecated in Java")
                                 override fun onStatusChanged(pr: String?, s: Int, b: Bundle?) {}
                                 override fun onProviderEnabled(pr: String) {}
                                 override fun onProviderDisabled(pr: String) {}
                             }
-                            locationManager?.requestLocationUpdates(p, 0L, 0f, singleListener, Looper.getMainLooper())
-                            Handler(Looper.getMainLooper()).postDelayed({
-                                try { locationManager?.removeUpdates(singleListener) } catch (_: Exception) {}
-                            }, 5000L)
-                        } catch (_: SecurityException) {}
+                            activeSingleShotListeners.add(singleListener)
+                            for (p in activeProviders) {
+                                try {
+                                    locationManager.requestLocationUpdates(p, 1000L, 5f, singleListener, Looper.getMainLooper())
+                                } catch (_: SecurityException) {}
+                            }
+                            val timeout = Runnable {
+                                cancelSingleShotLocationRequests(locationManager)
+                            }
+                            singleShotTimeoutRunnable = timeout
+                            mainHandler.postDelayed(timeout, 5000L)
+                        }
                     }
 
                     if (bestLocation != null) {
@@ -649,15 +668,22 @@ class SoundSchedulerPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Act
                         return
                     }
 
+                    if (isMonitoringLocations && locationListener != null) {
+                        result.success(true)
+                        return
+                    }
+
                     locationListener?.let { locationManager?.removeUpdates(it) }
                     val listener = object : LocationListener {
                         override fun onLocationChanged(location: Location) {
-                            channel?.invokeMethod("onLocationChanged", mapOf(
-                                "latitude" to location.latitude,
-                                "longitude" to location.longitude,
-                                "accuracy" to location.accuracy.toDouble(),
-                                "provider" to (location.provider ?: "gps")
-                            ))
+                            if (isEngineAttached) {
+                                channel?.invokeMethod("onLocationChanged", mapOf(
+                                    "latitude" to location.latitude,
+                                    "longitude" to location.longitude,
+                                    "accuracy" to location.accuracy.toDouble(),
+                                    "provider" to (location.provider ?: "gps")
+                                ))
+                            }
                         }
                         @Deprecated("Deprecated in Java")
                         override fun onStatusChanged(p: String?, s: Int, e: Bundle?) {}
@@ -667,13 +693,13 @@ class SoundSchedulerPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Act
                     locationListener = listener
 
                     var registered = false
-                    // 1. High precision satellite GPS for outdoor sub-meter / 3-meter accuracy
+                    // 1. High precision satellite GPS (15s / 15m balances accuracy and CPU/battery)
                     if (locationManager?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true) {
                         try {
                             locationManager.requestLocationUpdates(
                                 LocationManager.GPS_PROVIDER,
-                                5000L,
-                                5f,
+                                15000L,
+                                15f,
                                 listener,
                                 Looper.getMainLooper()
                             )
@@ -686,8 +712,8 @@ class SoundSchedulerPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Act
                         try {
                             locationManager.requestLocationUpdates(
                                 LocationManager.NETWORK_PROVIDER,
-                                5000L,
-                                5f,
+                                15000L,
+                                15f,
                                 listener,
                                 Looper.getMainLooper()
                             )
@@ -695,6 +721,7 @@ class SoundSchedulerPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Act
                         } catch (_: SecurityException) {}
                     }
 
+                    isMonitoringLocations = registered
                     result.success(registered)
                 } catch (e: Exception) {
                     result.error("LOCATION_ERROR", e.message, null)
@@ -705,6 +732,8 @@ class SoundSchedulerPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Act
                 val locationManager = ctx.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
                 locationListener?.let { locationManager?.removeUpdates(it) }
                 locationListener = null
+                isMonitoringLocations = false
+                cancelSingleShotLocationRequests(locationManager)
                 result.success(true)
             }
 
@@ -748,76 +777,87 @@ class SoundSchedulerPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Act
             }
 
             "getDeviceCalendarEvents" -> {
-                try {
-                    val granted = ContextCompat.checkSelfPermission(
-                        ctx,
-                        Manifest.permission.READ_CALENDAR
-                    ) == PackageManager.PERMISSION_GRANTED
-                    if (!granted) {
-                        result.success(emptyList<Map<String, Any?>>())
-                        return
-                    }
+                val granted = ContextCompat.checkSelfPermission(
+                    ctx,
+                    Manifest.permission.READ_CALENDAR
+                ) == PackageManager.PERMISSION_GRANTED
+                if (!granted) {
+                    result.success(emptyList<Map<String, Any?>>())
+                    return
+                }
 
-                    val now = System.currentTimeMillis()
-                    val startFilter = call.argument<Long>("startTime") ?: now
-                    val endFilter = call.argument<Long>("endTime") ?: (now + 7 * 24 * 60 * 60 * 1000L)
+                val now = System.currentTimeMillis()
+                val startFilter = call.argument<Long>("startTime") ?: now
+                val endFilter = call.argument<Long>("endTime") ?: (now + 7 * 24 * 60 * 60 * 1000L)
+                val appCtx = ctx.applicationContext
 
-                    val projection = arrayOf(
-                        CalendarContract.Events._ID,
-                        CalendarContract.Events.TITLE,
-                        CalendarContract.Events.DTSTART,
-                        CalendarContract.Events.DTEND,
-                        CalendarContract.Events.EVENT_LOCATION,
-                        CalendarContract.Events.ALL_DAY,
-                        CalendarContract.Events.AVAILABILITY
-                    )
+                getExecutor().execute {
+                    try {
+                        val projection = arrayOf(
+                            CalendarContract.Events._ID,
+                            CalendarContract.Events.TITLE,
+                            CalendarContract.Events.DTSTART,
+                            CalendarContract.Events.DTEND,
+                            CalendarContract.Events.EVENT_LOCATION,
+                            CalendarContract.Events.ALL_DAY,
+                            CalendarContract.Events.AVAILABILITY
+                        )
 
-                    val selection = "(${CalendarContract.Events.DTSTART} >= ?) AND (${CalendarContract.Events.DTSTART} <= ?) AND (${CalendarContract.Events.DELETED} = 0)"
-                    val selectionArgs = arrayOf(startFilter.toString(), endFilter.toString())
-                    val sortOrder = "${CalendarContract.Events.DTSTART} ASC"
+                        val selection = "(${CalendarContract.Events.DTSTART} >= ?) AND (${CalendarContract.Events.DTSTART} <= ?) AND (${CalendarContract.Events.DELETED} = 0)"
+                        val selectionArgs = arrayOf(startFilter.toString(), endFilter.toString())
+                        val sortOrder = "${CalendarContract.Events.DTSTART} ASC"
 
-                    val cursor = ctx.contentResolver.query(
-                        CalendarContract.Events.CONTENT_URI,
-                        projection,
-                        selection,
-                        selectionArgs,
-                        sortOrder
-                    )
+                        val cursor = appCtx.contentResolver.query(
+                            CalendarContract.Events.CONTENT_URI,
+                            projection,
+                            selection,
+                            selectionArgs,
+                            sortOrder
+                        )
 
-                    val events = mutableListOf<Map<String, Any?>>()
-                    cursor?.use { c ->
-                        val idIdx = c.getColumnIndex(CalendarContract.Events._ID)
-                        val titleIdx = c.getColumnIndex(CalendarContract.Events.TITLE)
-                        val startIdx = c.getColumnIndex(CalendarContract.Events.DTSTART)
-                        val endIdx = c.getColumnIndex(CalendarContract.Events.DTEND)
-                        val locIdx = c.getColumnIndex(CalendarContract.Events.EVENT_LOCATION)
-                        val allDayIdx = c.getColumnIndex(CalendarContract.Events.ALL_DAY)
-                        val availIdx = c.getColumnIndex(CalendarContract.Events.AVAILABILITY)
+                        val events = mutableListOf<Map<String, Any?>>()
+                        cursor?.use { c ->
+                            val idIdx = c.getColumnIndex(CalendarContract.Events._ID)
+                            val titleIdx = c.getColumnIndex(CalendarContract.Events.TITLE)
+                            val startIdx = c.getColumnIndex(CalendarContract.Events.DTSTART)
+                            val endIdx = c.getColumnIndex(CalendarContract.Events.DTEND)
+                            val locIdx = c.getColumnIndex(CalendarContract.Events.EVENT_LOCATION)
+                            val allDayIdx = c.getColumnIndex(CalendarContract.Events.ALL_DAY)
+                            val availIdx = c.getColumnIndex(CalendarContract.Events.AVAILABILITY)
 
-                        while (c.moveToNext()) {
-                            val id = if (idIdx >= 0) c.getLong(idIdx) else 0L
-                            val title = if (titleIdx >= 0) c.getString(titleIdx) ?: "Event" else "Event"
-                            val dtStart = if (startIdx >= 0) c.getLong(startIdx) else 0L
-                            val dtEnd = if (endIdx >= 0) c.getLong(endIdx) else dtStart + 3600000L
-                            val loc = if (locIdx >= 0) c.getString(locIdx) ?: "" else ""
-                            val allDay = if (allDayIdx >= 0) c.getInt(allDayIdx) == 1 else false
-                            val avail = if (availIdx >= 0) c.getInt(availIdx) else CalendarContract.Events.AVAILABILITY_BUSY
+                            while (c.moveToNext()) {
+                                val id = if (idIdx >= 0) c.getLong(idIdx) else 0L
+                                val title = if (titleIdx >= 0) c.getString(titleIdx) ?: "Event" else "Event"
+                                val dtStart = if (startIdx >= 0) c.getLong(startIdx) else 0L
+                                val dtEnd = if (endIdx >= 0) c.getLong(endIdx) else dtStart + 3600000L
+                                val loc = if (locIdx >= 0) c.getString(locIdx) ?: "" else ""
+                                val allDay = if (allDayIdx >= 0) c.getInt(allDayIdx) == 1 else false
+                                val avail = if (availIdx >= 0) c.getInt(availIdx) else CalendarContract.Events.AVAILABILITY_BUSY
 
-                            events.add(mapOf(
-                                "id" to id.toString(),
-                                "title" to title,
-                                "startTime" to dtStart,
-                                "endTime" to dtEnd,
-                                "location" to loc,
-                                "isAllDay" to allDay,
-                                "isBusy" to (avail == CalendarContract.Events.AVAILABILITY_BUSY)
-                            ))
+                                events.add(mapOf(
+                                    "id" to id.toString(),
+                                    "title" to title,
+                                    "startTime" to dtStart,
+                                    "endTime" to dtEnd,
+                                    "location" to loc,
+                                    "isAllDay" to allDay,
+                                    "isBusy" to (avail == CalendarContract.Events.AVAILABILITY_BUSY)
+                                ))
+                            }
+                        }
+
+                        mainHandler.post {
+                            if (isEngineAttached) {
+                                result.success(events)
+                            }
+                        }
+                    } catch (e: Exception) {
+                        mainHandler.post {
+                            if (isEngineAttached) {
+                                result.error("CALENDAR_ERROR", e.message, null)
+                            }
                         }
                     }
-
-                    result.success(events)
-                } catch (e: Exception) {
-                    result.error("CALENDAR_ERROR", e.message, null)
                 }
             }
 

@@ -52,28 +52,12 @@ class AppTypography {
     height: 1.2,
   );
 
-  /// Main screen headings variant: 26 px, SemiBold.
-  static const AppTextStyle headlineLarge = AppTextStyle(
-    fontSize: CustomConfig.headlineLargeFontSize,
-    fontWeight: FontWeight.w600,
-    letterSpacing: -0.4,
-    height: 1.25,
-  );
-
   /// Section headings: 19 px, SemiBold.
   static const AppTextStyle headlineMedium = AppTextStyle(
     fontSize: CustomConfig.sectionTitleFontSize,
     fontWeight: FontWeight.w600,
     letterSpacing: -0.3,
     height: 1.3,
-  );
-
-  /// Small headings: 22 px, SemiBold.
-  static const AppTextStyle headlineSmall = AppTextStyle(
-    fontSize: 22,
-    fontWeight: FontWeight.w600,
-    letterSpacing: -0.3,
-    height: 1.25,
   );
 
   /// Section headings variant: 18 px, SemiBold.
@@ -128,13 +112,6 @@ class AppTypography {
     letterSpacing: 0.1,
   );
 
-  /// Label medium: 13 px, Medium.
-  static const AppTextStyle labelMedium = AppTextStyle(
-    fontSize: CustomConfig.bodyMediumFontSize,
-    fontWeight: FontWeight.w500,
-    letterSpacing: 0.1,
-  );
-
   /// Small labels: 11.5 px, Medium.
   static const AppTextStyle labelSmall = AppTextStyle(
     fontSize: CustomConfig.smallLabelFontSize,
@@ -142,27 +119,7 @@ class AppTypography {
     letterSpacing: 0.2,
   );
 
-  // Aliases for convenience across all screens
-  static const AppTextStyle screenHeading = headlineLarge;
+  // Aliases used in screens
   static const AppTextStyle sectionHeader = headlineMedium;
-  static const AppTextStyle cardTitle = titleMedium;
   static const AppTextStyle body = bodyLarge;
-  static const AppTextStyle smallLabel = labelSmall;
-  static const AppTextStyle caption = labelSmall;
-
-  /// Button text: 14–15 px, SemiBold.
-  static TextStyle buttonText([dynamic context, Color? color]) {
-    Color? resolvedColor = color;
-    if (context is Color) {
-      resolvedColor = context;
-    }
-    return TextStyle(
-      fontFamily: fontFamily,
-      fontFamilyFallback: fontFamilyFallback,
-      fontSize: CustomConfig.buttonFontSize,
-      fontWeight: FontWeight.w600,
-      letterSpacing: 0.1,
-      color: resolvedColor ?? Colors.white,
-    );
-  }
 }

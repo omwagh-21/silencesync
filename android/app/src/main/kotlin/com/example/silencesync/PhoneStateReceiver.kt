@@ -86,16 +86,8 @@ class PhoneStateReceiver : BroadcastReceiver() {
         } catch (_: Exception) { defaultVal }
     }
 
-    private fun numbersMatch(num1: String, num2: String): Boolean {
-        if (num1.isEmpty() || num2.isEmpty()) return false
-        if (num1 == num2) return true
-        val c1 = num1.takeLast(10)
-        val c2 = num2.takeLast(10)
-        if (c1.length >= 7 && c2.length >= 7) {
-            return c1 == c2 || c1.endsWith(c2) || c2.endsWith(c1)
-        }
-        return false
-    }
+    private fun numbersMatch(num1: String, num2: String): Boolean =
+        PhoneUtils.numbersMatch(num1, num2)
 
     private fun handleIncomingRinging(
         context: Context,
@@ -108,10 +100,9 @@ class PhoneStateReceiver : BroadcastReceiver() {
         val repeatWindowMins = getSafeInt(prefs, "flutter.silencesync_repeat_window_minutes", 15)
         val requiredCount = getSafeInt(prefs, "flutter.silencesync_repeat_required_count", 2)
         val vipBypassEnabled = prefs.getBoolean("flutter.silencesync_vip_bypass_enabled", true)
-        val priorityCallingEnabled = prefs.getBoolean("flutter.silencesync_priority_calling_enabled", true)
         val vipJson = prefs.getString("flutter.silencesync_vip_contacts", null)
 
-        val cleanIncoming = incomingNumber.replace(Regex("[^0-9]"), "")
+        val cleanIncoming = PhoneUtils.normalizeDigits(incomingNumber)
 
         // 0. Check Muted Contacts Safeguard (ALWAYS SILENT even if no schedule is active)
         val mutedContactsEnabled = prefs.getBoolean("flutter.silencesync_muted_contacts_enabled", true)
@@ -126,7 +117,7 @@ class PhoneStateReceiver : BroadcastReceiver() {
                     val isEnabled = obj.optBoolean("isEnabled", true)
                     if (!isEnabled) continue
 
-                    val mutedPhone = obj.optString("phoneNumber", "").replace(Regex("[^0-9]"), "")
+                    val mutedPhone = PhoneUtils.normalizeDigits(obj.optString("phoneNumber", ""))
                     if (mutedPhone.isNotEmpty() && numbersMatch(cleanIncoming, mutedPhone)) {
                         matchedMutedContactName = obj.optString("name", "Muted Contact")
                         break
@@ -183,10 +174,9 @@ class PhoneStateReceiver : BroadcastReceiver() {
             return
         }
 
-        // 1. Check VIP and Priority Match
+        // 1. Check VIP Match
         var matchedVipName: String? = null
         var matchedVipTag: String? = null
-        var isFavoriteOrFamily = false
 
         if (vipBypassEnabled && !vipJson.isNullOrEmpty() && cleanIncoming.isNotEmpty()) {
             try {
@@ -196,13 +186,11 @@ class PhoneStateReceiver : BroadcastReceiver() {
                     val isEnabled = obj.optBoolean("isEnabled", true)
                     if (!isEnabled) continue
 
-                    val vipPhone = obj.optString("phoneNumber", "").replace(Regex("[^0-9]"), "")
+                    val vipPhone = PhoneUtils.normalizeDigits(obj.optString("phoneNumber", ""))
                     if (vipPhone.isNotEmpty()) {
                         if (numbersMatch(cleanIncoming, vipPhone)) {
                             matchedVipName = obj.optString("name", "VIP Contact")
                             matchedVipTag = obj.optString("relationshipTag", "Family")
-                            val isFav = obj.optBoolean("isFavorite", false)
-                            isFavoriteOrFamily = isFav || matchedVipTag.equals("Family", ignoreCase = true) || matchedVipTag.equals("Spouse", ignoreCase = true)
                             break
                         }
                     }

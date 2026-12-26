@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../core/services/activity_service.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/runtime_utils.dart';
 import '../../../core/widgets/core_widgets.dart';
 import '../../../core/widgets/guest_guard_dialog.dart';
 import '../../../custom_config.dart';
@@ -34,6 +35,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   int _currentTabIndex = 0;
   int _routinesInitialTab = 0;
   int _protectionInitialSection = 0;
+  final Set<int> _visitedTabs = {0};
+  bool _lastIsGuest = false;
 
   late final ScheduleRepository _scheduleRepo;
   late final AuthRepository _authRepo;
@@ -42,6 +45,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   late final MeetingRepository _meetingRepo;
   late final EmergencyCallsRepository _callsRepo;
   late final RuleEngineService _ruleEngine;
+  late final Listenable _homeListenable;
 
   @override
   void initState() {
@@ -49,15 +53,25 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _scheduleRepo = ScheduleRepository()..initialize();
     _authRepo = AuthRepository()..initialize();
+    _lastIsGuest = _authRepo.isGuest;
     _authRepo.addListener(_onAuthChanged);
     _activityService = ActivityService()..initialize();
     _locationRepo = LocationRepository()..initialize();
     _meetingRepo = MeetingRepository()..initialize();
     _callsRepo = EmergencyCallsRepository()..initialize();
     _ruleEngine = RuleEngineService()..initialize();
+    _homeListenable = Listenable.merge([
+      _scheduleRepo,
+      _authRepo,
+      _activityService,
+      _locationRepo,
+      _meetingRepo,
+      _callsRepo,
+      _ruleEngine,
+      ThemeController.instance,
+    ]);
 
-    final isTest = WidgetsBinding.instance.runtimeType.toString().toLowerCase().contains('test');
-    if (!isTest && CustomConfig.showAppGuideActions) {
+    if (!isFlutterTestEnvironment && CustomConfig.showAppGuideActions) {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         final shouldShow = await FirstTimeGuideSheet.shouldShowGuide();
         if (shouldShow && mounted) {
@@ -76,6 +90,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         reason: _authRepo.suspensionMessage,
       );
     }
+    if (_authRepo.isGuest != _lastIsGuest) {
+      setState(() {
+        _lastIsGuest = _authRepo.isGuest;
+      });
+    }
   }
 
   @override
@@ -88,10 +107,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      _authRepo.setAppInForeground(true);
+      _locationRepo.setAppInForeground(true);
+      _meetingRepo.setAppInForeground(true);
+      _ruleEngine.setAppInForeground(true);
       _scheduleRepo.refreshState();
       _locationRepo.checkPermissionsAndServices();
       _authRepo.verifyAccountStatus();
     } else if (state == AppLifecycleState.paused) {
+      _authRepo.setAppInForeground(false);
+      _locationRepo.setAppInForeground(false);
+      _meetingRepo.setAppInForeground(false);
+      _ruleEngine.setAppInForeground(false);
       _scheduleRepo.syncNow();
     }
   }
@@ -105,6 +132,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     setState(() {
       if (index == 1) _routinesInitialTab = routinesSubTab;
       if (index == 3) _protectionInitialSection = protectionSection;
+      _visitedTabs.add(index);
       _currentTabIndex = index;
     });
   }
@@ -123,72 +151,70 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: Listenable.merge([
-        _scheduleRepo,
-        _authRepo,
-        _activityService,
-        _locationRepo,
-        _meetingRepo,
-        _callsRepo,
-        _ruleEngine,
-        ThemeController.instance,
-      ]),
-      builder: (context, _) {
-        return Scaffold(
-          key: _scaffoldKey,
-          backgroundColor: AppColors.background(context),
-          drawerEnableOpenDragGesture: _currentTabIndex == 0,
-          drawer: SettingsPage(
-            scheduleRepository: _scheduleRepo,
-            authRepository: _authRepo,
-            activityService: _activityService,
-            callsRepository: _callsRepo,
-            asSidebar: true,
-          ),
-          body: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 860),
-              child: IndexedStack(
-                index: _currentTabIndex,
-                children: [
-                  _HomeControlCenter(
-                    scheduleRepo: _scheduleRepo,
-                    authRepo: _authRepo,
-                    activityService: _activityService,
-                    locationRepo: _locationRepo,
-                    meetingRepo: _meetingRepo,
-                    callsRepo: _callsRepo,
-                    ruleEngine: _ruleEngine,
-                    onOpenSettings: _openSettings,
-                    onOpenActivityHistory: _openActivityHistory,
-                    onOpenRoutines: () => _selectMainTab(1, routinesSubTab: 0),
-                    onOpenFlipSettings: () => _selectMainTab(3, protectionSection: 1),
-                  ),
-                  RoutinesPage(
-                    key: ValueKey('routines_${_routinesInitialTab}_${_authRepo.isGuest}'),
-                    repository: _scheduleRepo,
-                    initialTabIndex: _routinesInitialTab,
-                    isGuest: _authRepo.isGuest,
-                  ),
-                  PlacesPage(
-                    locationRepo: _locationRepo,
-                    isActiveTab: _currentTabIndex == 2,
-                  ),
-                  ProtectionPage(
-                    repository: _callsRepo,
-                    initialSection: _protectionInitialSection,
-                  ),
-                ],
+    return Scaffold(
+      key: _scaffoldKey,
+      backgroundColor: AppColors.background(context),
+      drawerEnableOpenDragGesture: _currentTabIndex == 0,
+      drawer: SettingsPage(
+        scheduleRepository: _scheduleRepo,
+        authRepository: _authRepo,
+        activityService: _activityService,
+        callsRepository: _callsRepo,
+        asSidebar: true,
+      ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 860),
+          child: IndexedStack(
+            index: _currentTabIndex,
+            children: [
+              ListenableBuilder(
+                listenable: _homeListenable,
+                builder: (context, _) => _HomeControlCenter(
+                  scheduleRepo: _scheduleRepo,
+                  authRepo: _authRepo,
+                  activityService: _activityService,
+                  locationRepo: _locationRepo,
+                  meetingRepo: _meetingRepo,
+                  callsRepo: _callsRepo,
+                  ruleEngine: _ruleEngine,
+                  onOpenSettings: _openSettings,
+                  onOpenActivityHistory: _openActivityHistory,
+                  onOpenRoutines: () => _selectMainTab(1, routinesSubTab: 0),
+                  onOpenFlipSettings: () => _selectMainTab(3, protectionSection: 1),
+                ),
               ),
-            ),
+              if (_visitedTabs.contains(1))
+                RoutinesPage(
+                  key: ValueKey('routines_${_routinesInitialTab}_$_lastIsGuest'),
+                  repository: _scheduleRepo,
+                  initialTabIndex: _routinesInitialTab,
+                  isGuest: _lastIsGuest,
+                )
+              else
+                const SizedBox.shrink(),
+              if (_visitedTabs.contains(2))
+                PlacesPage(
+                  locationRepo: _locationRepo,
+                  isActiveTab: _currentTabIndex == 2,
+                )
+              else
+                const SizedBox.shrink(),
+              if (_visitedTabs.contains(3))
+                ProtectionPage(
+                  repository: _callsRepo,
+                  initialSection: _protectionInitialSection,
+                )
+              else
+                const SizedBox.shrink(),
+            ],
           ),
-          bottomNavigationBar: AppBottomNavigation(
-            currentIndex: _currentTabIndex,
-            onDestinationSelected: (idx) => _selectMainTab(idx),
-          ),
-        );
-      },
+        ),
+      ),
+      bottomNavigationBar: AppBottomNavigation(
+        currentIndex: _currentTabIndex,
+        onDestinationSelected: (idx) => _selectMainTab(idx),
+      ),
     );
   }
 }

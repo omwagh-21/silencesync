@@ -20,11 +20,29 @@ class ContactsPage extends StatefulWidget {
 class _ContactsPageState extends State<ContactsPage> {
   final ContactRulesRepository _repository = ContactRulesRepository();
   String _searchQuery = '';
+  List<ContactRule> _filteredRules = const [];
 
   @override
   void initState() {
     super.initState();
+    _repository.addListener(_recomputeFiltered);
+    _recomputeFiltered();
     _repository.initialize();
+  }
+
+  @override
+  void dispose() {
+    _repository.removeListener(_recomputeFiltered);
+    super.dispose();
+  }
+
+  void _recomputeFiltered() {
+    final query = _searchQuery.toLowerCase();
+    _filteredRules = _repository.rules.where((r) {
+      if (query.isEmpty) return true;
+      return r.contactName.toLowerCase().contains(query) ||
+          r.phoneNumber.contains(query);
+    }).toList(growable: false);
   }
 
   Future<void> _importFromDeviceContacts() async {
@@ -255,97 +273,111 @@ class _ContactsPageState extends State<ContactsPage> {
     return ListenableBuilder(
       listenable: _repository,
       builder: (context, _) {
-        final rules = _repository.rules.where((r) {
-          if (_searchQuery.isEmpty) return true;
-          return r.contactName.toLowerCase().contains(_searchQuery.toLowerCase()) ||
-              r.phoneNumber.contains(_searchQuery);
-        }).toList();
+        final rules = _filteredRules;
 
-        return ListView(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 36),
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+        return CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+              sliver: SliverList.list(
+                children: [
+                  Row(
                     children: [
-                      Text(
-                        'Contact Rules (${rules.length})',
-                        style: TextStyle(
-                          fontFamily: AppTypography.fontFamily,
-                          fontSize: 17,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.textPrimary(context),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Contact Rules (${rules.length})',
+                              style: TextStyle(
+                                fontFamily: AppTypography.fontFamily,
+                                fontSize: 17,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.textPrimary(context),
+                              ),
+                            ),
+                            Text(
+                              'Custom sound rules per caller',
+                              style: TextStyle(
+                                fontFamily: AppTypography.fontFamily,
+                                fontSize: 12,
+                                color: AppColors.textSecondary(context),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      Text(
-                        'Custom sound rules per caller',
-                        style: TextStyle(
-                          fontFamily: AppTypography.fontFamily,
-                          fontSize: 12,
-                          color: AppColors.textSecondary(context),
-                        ),
+                      OutlinedButton.icon(
+                        onPressed: _importFromDeviceContacts,
+                        icon: const Icon(Icons.contacts_outlined, size: 16),
+                        label: const Text('Import'),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton.icon(
+                        onPressed: () => _showAddEditSheet(),
+                        icon: const Icon(Icons.add_rounded, size: 17),
+                        label: const Text('Add Rule'),
                       ),
                     ],
                   ),
-                ),
-                OutlinedButton.icon(
-                  onPressed: _importFromDeviceContacts,
-                  icon: const Icon(Icons.contacts_outlined, size: 16),
-                  label: const Text('Import'),
-                ),
-                const SizedBox(width: 8),
-                FilledButton.icon(
-                  onPressed: () => _showAddEditSheet(),
-                  icon: const Icon(Icons.add_rounded, size: 17),
-                  label: const Text('Add Rule'),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              onChanged: (val) => setState(() => _searchQuery = val.trim()),
-              decoration: InputDecoration(
-                hintText: 'Search name or phone number...',
-                prefixIcon: const Icon(Icons.search_rounded, size: 20),
-                isDense: true,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(Spacing.radiusInput),
-                ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    onChanged: (val) => setState(() {
+                      _searchQuery = val.trim();
+                      _recomputeFiltered();
+                    }),
+                    decoration: InputDecoration(
+                      hintText: 'Search name or phone number...',
+                      prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                      isDense: true,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(Spacing.radiusInput),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  if (rules.isEmpty)
+                    EmptyState(
+                      icon: Icons.person_search_outlined,
+                      title: 'No contact rules yet',
+                      message: 'Assign Normal, Vibrate, or Silent rules to specific contacts.',
+                      actionLabel: 'Add Rule',
+                      onAction: () => _showAddEditSheet(),
+                    ),
+                ],
               ),
             ),
-            const SizedBox(height: 12),
-            if (rules.isEmpty)
-              EmptyState(
-                icon: Icons.person_search_outlined,
-                title: 'No contact rules yet',
-                message: 'Assign Normal, Vibrate, or Silent rules to specific contacts.',
-                actionLabel: 'Add Rule',
-                onAction: () => _showAddEditSheet(),
+            if (rules.isNotEmpty)
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 36),
+                sliver: SliverList.builder(
+                  itemCount: rules.length,
+                  itemBuilder: (context, index) {
+                    final rule = rules[index];
+                    final color = AppColors.forSoundModeCode(rule.soundMode.code);
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: ContactCard(
+                        initials: rule.initials,
+                        name: rule.contactName,
+                        phoneNumber: rule.phoneNumber,
+                        subtitleExtra: '${rule.formattedTimeRange} · ${rule.formattedDays}',
+                        badgeLabel: rule.note.isNotEmpty
+                            ? '${rule.soundMode.label} · ${rule.note}'
+                            : rule.soundMode.label,
+                        badgeColor: color,
+                        avatarColor: color,
+                        isEnabled: rule.isEnabled,
+                        onToggle: (val) => _repository.toggleRule(rule.id, val),
+                        onEdit: () => _showAddEditSheet(existing: rule),
+                        onDelete: () => _confirmDelete(rule),
+                      ),
+                    );
+                  },
+                ),
               )
             else
-              ...rules.map((rule) {
-                final color = AppColors.forSoundModeCode(rule.soundMode.code);
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: ContactCard(
-                    initials: rule.initials,
-                    name: rule.contactName,
-                    phoneNumber: rule.phoneNumber,
-                    subtitleExtra: '${rule.formattedTimeRange} · ${rule.formattedDays}',
-                    badgeLabel: rule.note.isNotEmpty
-                        ? '${rule.soundMode.label} · ${rule.note}'
-                        : rule.soundMode.label,
-                    badgeColor: color,
-                    avatarColor: color,
-                    isEnabled: rule.isEnabled,
-                    onToggle: (val) => _repository.toggleRule(rule.id, val),
-                    onEdit: () => _showAddEditSheet(existing: rule),
-                    onDelete: () => _confirmDelete(rule),
-                  ),
-                );
-              }),
+              const SliverToBoxAdapter(child: SizedBox(height: 36)),
           ],
         );
       },

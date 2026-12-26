@@ -4,6 +4,8 @@ import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/services/activity_service.dart';
 import '../../../core/services/sound_scheduler_service.dart';
+import '../../../core/utils/json_utils.dart';
+import '../../../core/utils/runtime_utils.dart';
 import '../../time_rules/domain/models/time_schedule.dart';
 import '../domain/models/active_rule.dart';
 
@@ -39,6 +41,7 @@ class RuleEngineService extends ChangeNotifier {
   final List<RuleEngineDecision> _decisionHistory = [];
   Timer? _expirationTimer;
   bool _isInitialized = false;
+  bool _appInForeground = true;
 
   List<ActiveRule> get activeRules => List.unmodifiable(_activeRules.values);
   ActiveRule? get manualOverride => _manualOverride;
@@ -57,7 +60,7 @@ class RuleEngineService extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       final savedStr = prefs.getString(_prefsKey);
       if (savedStr != null && savedStr.isNotEmpty) {
-        final Map<String, dynamic> data = jsonDecode(savedStr);
+        final Map<String, dynamic> data = await decodeJsonAsync(savedStr) as Map<String, dynamic>;
         final list = (data['rules'] as List<dynamic>?) ?? [];
         for (final item in list) {
           final rule = ActiveRule.fromJson(item as Map<String, dynamic>);
@@ -77,13 +80,26 @@ class RuleEngineService extends ChangeNotifier {
     }
 
     // Start periodic check for expired rules (e.g. temporary overrides)
-    final isTest = WidgetsBinding.instance.runtimeType.toString().toLowerCase().contains('test');
-    if (!isTest) {
-      _expirationTimer?.cancel();
-      _expirationTimer = Timer.periodic(const Duration(seconds: 5), (_) => _cleanupExpiredRules());
-    }
+    _startExpirationTimer();
 
     await evaluateRules(silent: true);
+  }
+
+  void setAppInForeground(bool inForeground) {
+    if (_appInForeground == inForeground) return;
+    _appInForeground = inForeground;
+    _startExpirationTimer();
+    if (inForeground) {
+      _cleanupExpiredRules();
+    }
+  }
+
+  void _startExpirationTimer() {
+    _expirationTimer?.cancel();
+    _expirationTimer = null;
+    if (!isFlutterTestEnvironment && _appInForeground) {
+      _expirationTimer = Timer.periodic(const Duration(seconds: 5), (_) => _cleanupExpiredRules());
+    }
   }
 
   void _cleanupExpiredRules() {

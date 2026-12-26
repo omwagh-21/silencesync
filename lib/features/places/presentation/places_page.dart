@@ -6,6 +6,8 @@ import '../../../core/services/permission_guard.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/theme/spacing.dart';
+import '../../../core/utils/map_tile_config.dart';
+import '../../../core/utils/runtime_utils.dart';
 import '../../../core/widgets/core_widgets.dart';
 import '../../../custom_config.dart';
 import '../../location/data/location_repository.dart';
@@ -35,58 +37,78 @@ class _PlacesPageState extends State<PlacesPage>
   late final AnimationController _radarController;
   String _mapMode = 'roadmap'; // roadmap, satellite, terrain, osm, radar
   bool _isTest = false;
+  bool _isAppResumed = true;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _isTest = WidgetsBinding.instance.runtimeType.toString().toLowerCase().contains('test');
+    _isTest = isFlutterTestEnvironment;
     _radarController = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 4),
     );
-    if (!_isTest) {
-      _radarController.repeat();
+    if (_isTest) {
+      _radarController.value = 0.45;
+    } else {
+      _syncRadarAnimation();
       if (widget.isActiveTab) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) widget.locationRepo.checkPermissionsAndServices();
         });
       }
-    } else {
-      _radarController.value = 0.45;
+    }
+  }
+
+  void _syncRadarAnimation() {
+    if (_isTest) return;
+    final shouldAnimate = _isAppResumed && widget.isActiveTab && _mapMode == 'radar';
+    if (shouldAnimate) {
+      if (!_radarController.isAnimating) {
+        _radarController.repeat();
+      }
+    } else if (_radarController.isAnimating) {
+      _radarController.stop();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant PlacesPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isActiveTab != oldWidget.isActiveTab) {
+      _syncRadarAnimation();
+      if (widget.isActiveTab && !_isTest) {
+        widget.locationRepo.checkPermissionsAndServices();
+      }
     }
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && widget.isActiveTab && !_isTest) {
-      widget.locationRepo.checkPermissionsAndServices();
-      widget.locationRepo.refreshCurrentLocation();
+    if (state == AppLifecycleState.resumed) {
+      _isAppResumed = true;
+      _syncRadarAnimation();
+      if (widget.isActiveTab && !_isTest) {
+        widget.locationRepo.checkPermissionsAndServices();
+        widget.locationRepo.refreshCurrentLocation();
+      }
+    } else if (state == AppLifecycleState.paused) {
+      _isAppResumed = false;
+      _syncRadarAnimation();
     }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _mapController.dispose();
     _radarController.dispose();
     super.dispose();
   }
 
-  String get _tileUrl {
-    switch (_mapMode) {
-      case 'satellite':
-        return 'https://mt{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}';
-      case 'terrain':
-        return 'https://mt{s}.google.com/vt/lyrs=p&x={x}&y={y}&z={z}';
-      case 'osm':
-        return 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-      case 'roadmap':
-      default:
-        return 'https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}';
-    }
-  }
+  String get _tileUrl => MapTileConfig.tileUrl(_mapMode);
 
-  List<String> get _subdomains => _mapMode == 'osm' ? const [] : const ['0', '1', '2', '3'];
+  List<String> get _subdomains => MapTileConfig.subdomains(_mapMode);
 
   ({String title, String subtitle, Color color, IconData icon}) _monitoringStatus() {
     final repo = widget.locationRepo;
@@ -184,9 +206,12 @@ class _PlacesPageState extends State<PlacesPage>
             ),
           ),
           body: SafeArea(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 96),
-              children: [
+            child: CustomScrollView(
+              slivers: [
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+                  sliver: SliverList.list(
+                    children: [
                 // Header
                 Row(
                   children: [
@@ -416,7 +441,10 @@ class _PlacesPageState extends State<PlacesPage>
                                   ])
                                     InkWell(
                                       borderRadius: BorderRadius.circular(7),
-                                      onTap: () => setState(() => _mapMode = layer.$2),
+                                      onTap: () {
+                                        setState(() => _mapMode = layer.$2);
+                                        _syncRadarAnimation();
+                                      },
                                       child: Container(
                                         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
                                         decoration: BoxDecoration(
@@ -477,26 +505,38 @@ class _PlacesPageState extends State<PlacesPage>
                     message: 'Save your office, campus, library, or home to switch sound modes automatically.',
                     actionLabel: 'Add Place',
                     onAction: () => _openAddPlace(),
+                  ),
+                    ],
+                  ),
+                ),
+                if (places.isNotEmpty)
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
+                    sliver: SliverList.builder(
+                      itemCount: places.length,
+                      itemBuilder: (context, index) {
+                        final place = places[index];
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: PlaceCard(
+                            place: place,
+                            distanceMeters: repo.distanceTo(place),
+                            onToggle: (val) async {
+                              if (val && (!repo.hasLocationPermission || !repo.isLocationServiceEnabled)) {
+                                await PermissionGuard.checkAndPromptLocation(context, zoneName: place.name);
+                              }
+                              await repo.toggleLocation(place.id, val);
+                            },
+                            onEdit: () => _openAddPlace(existing: place),
+                            onDelete: () => _confirmDelete(place),
+                            onSimulateToggle: () => repo.toggleZoneSimulation(place.id),
+                          ),
+                        );
+                      },
+                    ),
                   )
                 else
-                  ...places.map((place) {
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: PlaceCard(
-                        place: place,
-                        distanceMeters: repo.distanceTo(place),
-                        onToggle: (val) async {
-                          if (val && (!repo.hasLocationPermission || !repo.isLocationServiceEnabled)) {
-                            await PermissionGuard.checkAndPromptLocation(context, zoneName: place.name);
-                          }
-                          await repo.toggleLocation(place.id, val);
-                        },
-                        onEdit: () => _openAddPlace(existing: place),
-                        onDelete: () => _confirmDelete(place),
-                        onSimulateToggle: () => repo.toggleZoneSimulation(place.id),
-                      ),
-                    );
-                  }),
+                  const SliverToBoxAdapter(child: SizedBox(height: 96)),
               ],
             ),
           ),

@@ -6,18 +6,95 @@ import '../../features/time_rules/domain/models/time_schedule.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_typography.dart';
 import '../theme/spacing.dart';
-import 'app_dialogs.dart';
 import 'app_section_header.dart';
-import 'app_state_views.dart';
 import 'app_text_field.dart';
 
 // Named aliases matching the QuiteTime design system component catalog
 typedef SectionHeader = AppSectionHeader;
 typedef EmptyState = AppEmptyState;
-typedef LoadingState = AppLoadingWidget;
-typedef ErrorState = AppErrorWidget;
-typedef ConfirmationDialog = AppConfirmationDialog;
 typedef CommonTextField = AppTextField;
+
+/// Professional empty-state icon, title, message, and optional action button.
+class AppEmptyState extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String message;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+  final Color? iconColor;
+
+  const AppEmptyState({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.message,
+    this.actionLabel,
+    this.onAction,
+    this.iconColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = iconColor ?? (isDark ? AppColors.darkPrimary : AppColors.primary);
+
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 40),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 64,
+              height: 64,
+              decoration: BoxDecoration(
+                color: accent.withValues(alpha: isDark ? 0.16 : 0.08),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(icon, size: 30, color: accent),
+            ),
+            const SizedBox(height: Spacing.xl),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontFamily: AppTypography.fontFamily,
+                fontSize: 18,
+                fontWeight: FontWeight.w600,
+                color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                letterSpacing: -0.2,
+              ),
+            ),
+            const SizedBox(height: Spacing.xs + 2),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontFamily: AppTypography.fontFamily,
+                fontSize: 13.5,
+                height: 1.45,
+                color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+              ),
+            ),
+            if (actionLabel != null && onAction != null) ...[
+              const SizedBox(height: Spacing.xl),
+              SizedBox(
+                height: 44,
+                child: FilledButton(
+                  onPressed: () {
+                    HapticFeedback.lightImpact();
+                    onAction!();
+                  },
+                  child: Text(actionLabel!),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 /// Consistent Material 3 rounded modal bottom sheet wrapper (22 dp top radius).
 class CommonBottomSheet extends StatelessWidget {

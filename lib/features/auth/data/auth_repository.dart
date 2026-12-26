@@ -7,6 +7,8 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../../core/utils/json_utils.dart';
+import '../../../core/utils/runtime_utils.dart';
 import '../../../core/widgets/profile_avatar.dart';
 import '../../../firebase_options.dart';
 import '../domain/models/user_model.dart';
@@ -162,6 +164,8 @@ class AuthRepository extends ChangeNotifier {
   final Map<String, String> _offlineDisplayNames = {};
   String? _lastOfflineVerificationLink;
   Timer? _statusCheckTimer;
+  Future<void>? _initFuture;
+  bool _appInForeground = true;
 
   UserModel? get currentUser => _currentUser;
   String? get selectedAvatarAsset {
@@ -180,7 +184,6 @@ class AuthRepository extends ChangeNotifier {
   bool get isAccountSuspended => _isAccountSuspended;
   String? get suspendedEmail => _suspendedEmail;
   String? get suspensionMessage => _suspensionMessage;
-  Set<String> get suspendedEmails => Set.unmodifiable(_suspendedEmails);
 
   /// Optional hook for validating whether an email belongs to an eligible or
   /// pre-saved user list (for example via Firestore or a Cloud Function).
@@ -214,12 +217,13 @@ class AuthRepository extends ChangeNotifier {
     }
   }
 
-  bool get _isTestEnvironment =>
-      WidgetsBinding.instance.runtimeType.toString().contains('Test');
+  bool get _isTestEnvironment => isFlutterTestEnvironment;
 
   @visibleForTesting
   void resetForTesting() {
     _statusCheckTimer?.cancel();
+    _initFuture = null;
+    _appInForeground = true;
     _currentUser = null;
     _selectedAvatarAsset = null;
     _pendingRegistration = null;
@@ -246,7 +250,7 @@ class AuthRepository extends ChangeNotifier {
     }
   }
 
-  Future<void> initialize() async {
+  Future<void> initialize() {
     // A session established by the current sign-in action is authoritative.
     // HomePage also calls initialize; don't replace that guest session with
     // another Firebase user's cached auth state.
@@ -254,17 +258,32 @@ class AuthRepository extends ChangeNotifier {
       if (!_currentUser!.isAnonymous) {
         verifyAccountStatus();
       }
-      return;
+      return Future.value();
     }
+    return _initFuture ??= _initializeInternal().whenComplete(() {
+      _initFuture = null;
+    });
+  }
+
+  Future<void> _initializeInternal() async {
     _isLoading = true;
     notifyListeners();
 
-    // 1. Initialize Firebase Core safely
+    // 1. Load cached local user session and suspension records immediately
+    // so slow/offline devices never hang before rendering the first frame.
+    await _loadStoredSession();
+
+    // 2. Initialize Firebase Core safely
     try {
       if (Firebase.apps.isEmpty) {
-        await Firebase.initializeApp(
+        final initCall = Firebase.initializeApp(
           options: DefaultFirebaseOptions.currentPlatform,
         );
+        if (_isTestEnvironment) {
+          await initCall;
+        } else {
+          await initCall.timeout(const Duration(seconds: 5));
+        }
       }
       _isFirebaseInitialized = true;
     } catch (e) {
@@ -272,76 +291,94 @@ class AuthRepository extends ChangeNotifier {
       _isFirebaseInitialized = false;
     }
 
-    // 2. Load cached local user session and suspension records
-    await _loadStoredSession();
-
-    // 3. Verify Firebase Auth state and check if deleted/suspended from Firebase
-    if (_isFirebaseInitialized && _auth != null) {
-      final fbUser = _auth!.currentUser;
-      if (fbUser != null) {
-        try {
-          await fbUser.reload();
-          final refreshed = _auth!.currentUser ?? fbUser;
-          final refreshedEmailKey = (refreshed.email ?? '').trim().toLowerCase();
-          final matchesPending = _pendingRegistration != null &&
-              _pendingRegistration!.email.trim().toLowerCase() ==
-                  refreshedEmailKey;
-          final isPasswordUser =
-              refreshed.providerData.any((p) => p.providerId == 'password');
-
-          if (matchesPending) {
-            // Do not allow app access until both email verification AND
-            // password setup are complete.
-            _currentUser = null;
-            await _clearStoredSession();
-            if (!refreshed.emailVerified) {
-              await _auth!.signOut();
-            }
-          } else if (!refreshed.isAnonymous &&
-              !refreshed.emailVerified &&
-              (isPasswordUser || refreshed.providerData.isEmpty)) {
-            await _auth!.signOut();
-            _currentUser = null;
-            await _clearStoredSession();
-          } else {
-            _currentUser = _mapFirebaseUser(refreshed);
-            await _saveStoredSession(_currentUser!);
-            await _recordKnownAccount(refreshed.email ?? '');
-          }
-        } on FirebaseAuthException catch (e) {
-          if (e.code == 'user-not-found' || e.code == 'user-disabled') {
-            await markAccountSuspended(
-              email: fbUser.email ?? _currentUser?.email,
-              reason: 'Your account has been suspended.',
-            );
-          }
-        } catch (e) {
-          final errStr = e.toString().toLowerCase();
-          if (errStr.contains('user-not-found') || errStr.contains('user-disabled')) {
-            await markAccountSuspended(
-              email: fbUser.email ?? _currentUser?.email,
-              reason: 'Your account has been suspended.',
-            );
-          }
-        }
-      } else if (_currentUser != null && !_currentUser!.isAnonymous) {
-        // If Firebase Auth currentUser is null while stored session exists, it was deleted in Firebase
-        await markAccountSuspended(
-          email: _currentUser?.email,
-          reason: 'Your account has been suspended.',
-        );
-      }
-    }
-
     _startStatusCheckTimer();
     _isLoading = false;
     notifyListeners();
+
+    // 3. Verify Firebase Auth state asynchronously so startup never blocks
+    // on a slow or offline network reload().
+    if (_isFirebaseInitialized && _auth != null) {
+      unawaited(_verifyInitialFirebaseSession());
+    }
+  }
+
+  Future<void> _verifyInitialFirebaseSession() async {
+    final auth = _auth;
+    if (!_isFirebaseInitialized || auth == null) return;
+
+    final fbUser = auth.currentUser;
+    if (fbUser != null) {
+      try {
+        await fbUser.reload().timeout(const Duration(seconds: 5));
+        final refreshed = auth.currentUser ?? fbUser;
+        final refreshedEmailKey = (refreshed.email ?? '').trim().toLowerCase();
+        final matchesPending = _pendingRegistration != null &&
+            _pendingRegistration!.email.trim().toLowerCase() ==
+                refreshedEmailKey;
+        final isPasswordUser =
+            refreshed.providerData.any((p) => p.providerId == 'password');
+
+        if (matchesPending) {
+          // Do not allow app access until both email verification AND
+          // password setup are complete.
+          _currentUser = null;
+          await _clearStoredSession();
+          if (!refreshed.emailVerified) {
+            await auth.signOut();
+          }
+          notifyListeners();
+        } else if (!refreshed.isAnonymous &&
+            !refreshed.emailVerified &&
+            (isPasswordUser || refreshed.providerData.isEmpty)) {
+          await auth.signOut();
+          _currentUser = null;
+          await _clearStoredSession();
+          notifyListeners();
+        } else {
+          _currentUser = _mapFirebaseUser(refreshed);
+          await _saveStoredSession(_currentUser!);
+          await _recordKnownAccount(refreshed.email ?? '');
+          notifyListeners();
+        }
+      } on TimeoutException {
+        debugPrint('Firebase initial session reload timed out; keeping cached session.');
+      } on FirebaseAuthException catch (e) {
+        if (e.code == 'user-not-found' || e.code == 'user-disabled') {
+          await markAccountSuspended(
+            email: fbUser.email ?? _currentUser?.email,
+            reason: 'Your account has been suspended.',
+          );
+        }
+      } catch (e) {
+        final errStr = e.toString().toLowerCase();
+        if (errStr.contains('user-not-found') || errStr.contains('user-disabled')) {
+          await markAccountSuspended(
+            email: fbUser.email ?? _currentUser?.email,
+            reason: 'Your account has been suspended.',
+          );
+        }
+      }
+    } else if (_currentUser != null && !_currentUser!.isAnonymous) {
+      // If Firebase Auth currentUser is null while stored session exists, it was deleted in Firebase
+      await markAccountSuspended(
+        email: _currentUser?.email,
+        reason: 'Your account has been suspended.',
+      );
+    }
+  }
+
+  void setAppInForeground(bool inForeground) {
+    if (_appInForeground == inForeground) return;
+    _appInForeground = inForeground;
+    _startStatusCheckTimer();
   }
 
   void _startStatusCheckTimer() {
     _statusCheckTimer?.cancel();
+    _statusCheckTimer = null;
+    if (!_appInForeground || _isTestEnvironment) return;
     _statusCheckTimer = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (isAuthenticated && !isGuest && !_isTestEnvironment) {
+      if (_appInForeground && isAuthenticated && !isGuest) {
         verifyAccountStatus();
       }
     });
@@ -368,7 +405,7 @@ class AuthRepository extends ChangeNotifier {
 
       final pendingStr = prefs.getString(_prefsPendingRegistrationKey);
       if (pendingStr != null && pendingStr.isNotEmpty) {
-        final pendingMap = jsonDecode(pendingStr) as Map<String, dynamic>;
+        final pendingMap = await decodeJsonAsync(pendingStr) as Map<String, dynamic>;
         final pending = PendingRegistrationInfo.fromJson(pendingMap);
         if (pending.isExpired &&
             pending.status == PendingRegistrationStatus.pendingVerification) {
@@ -381,7 +418,7 @@ class AuthRepository extends ChangeNotifier {
 
       final jsonStr = prefs.getString(_prefsUserKey);
       if (jsonStr != null && jsonStr.isNotEmpty) {
-        final map = jsonDecode(jsonStr) as Map<String, dynamic>;
+        final map = await decodeJsonAsync(jsonStr) as Map<String, dynamic>;
         final user = UserModel.fromJson(map);
         if (isEmailSuspended(user.email)) {
           _isAccountSuspended = true;
@@ -471,7 +508,9 @@ class AuthRepository extends ChangeNotifier {
     }
 
     try {
-      await fbUser.reload();
+      await fbUser.reload().timeout(const Duration(seconds: 5));
+      return true;
+    } on TimeoutException {
       return true;
     } on FirebaseAuthException catch (e) {
       if (e.code == 'user-not-found' ||

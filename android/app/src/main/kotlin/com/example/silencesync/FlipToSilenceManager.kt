@@ -9,6 +9,7 @@ import android.hardware.SensorManager
 import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -40,12 +41,18 @@ class FlipToSilenceManager private constructor() : SensorEventListener {
     private var accelerometer: Sensor? = null
     private var proximitySensor: Sensor? = null
 
+    @Volatile
     private var isListening = false
+    @Volatile
     private var isFaceDown = false
+    @Volatile
     private var isProximityCovered = false
+    @Volatile
     private var isCurrentlyFlipped = false
 
     private val handler = Handler(Looper.getMainLooper())
+    private var sensorThread: HandlerThread? = null
+    private var sensorHandler: Handler? = null
     private var flipDownRunnable: Runnable? = null
     private var flipUpRunnable: Runnable? = null
 
@@ -67,11 +74,16 @@ class FlipToSilenceManager private constructor() : SensorEventListener {
         accelerometer = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
         proximitySensor = sensorManager?.getDefaultSensor(Sensor.TYPE_PROXIMITY)
 
+        val thread = HandlerThread("FlipToSilenceSensorThread").apply { start() }
+        val bgHandler = Handler(thread.looper)
+        sensorThread = thread
+        sensorHandler = bgHandler
+
         if (accelerometer != null) {
-            sensorManager?.registerListener(this, accelerometer, SensorManager.SENSOR_DELAY_NORMAL)
+            sensorManager?.registerListener(this, accelerometer, SensorManager.SENSOR_DELAY_NORMAL, bgHandler)
         }
         if (proximitySensor != null) {
-            sensorManager?.registerListener(this, proximitySensor, SensorManager.SENSOR_DELAY_NORMAL)
+            sensorManager?.registerListener(this, proximitySensor, SensorManager.SENSOR_DELAY_NORMAL, bgHandler)
         }
 
         isListening = true
@@ -84,6 +96,9 @@ class FlipToSilenceManager private constructor() : SensorEventListener {
         isListening = false
         flipDownRunnable?.let { handler.removeCallbacks(it) }
         flipUpRunnable?.let { handler.removeCallbacks(it) }
+        sensorThread?.quitSafely()
+        sensorThread = null
+        sensorHandler = null
         Log.d(TAG, "FlipToSilenceManager sensor listening stopped.")
     }
 

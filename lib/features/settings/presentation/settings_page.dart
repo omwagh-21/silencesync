@@ -193,6 +193,8 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
                 'assets/images/silencesync_heritage_refresh.png',
                 width: 36,
                 height: 36,
+                cacheWidth: (36 * MediaQuery.devicePixelRatioOf(ctx)).round().clamp(32, 256),
+                cacheHeight: (36 * MediaQuery.devicePixelRatioOf(ctx)).round().clamp(32, 256),
                 errorBuilder: (_, _, _) => Icon(
                   Icons.volume_off_rounded,
                   color: AppColors.primary(ctx),

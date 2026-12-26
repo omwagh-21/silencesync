@@ -6,6 +6,8 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/services/activity_service.dart';
 import '../../../core/services/sound_scheduler_service.dart';
+import '../../../core/utils/json_utils.dart';
+import '../../../core/utils/runtime_utils.dart';
 import '../../../custom_config.dart';
 import '../../rules/data/rule_engine_service.dart';
 import '../../rules/domain/models/active_rule.dart';
@@ -100,7 +102,6 @@ class LocationRepository extends ChangeNotifier {
   bool _isLoading = false;
   bool _hasLocationPermission = true;
   bool _isLocationServiceEnabled = true;
-  bool _hasBackgroundLocation = true;
   bool _isAutoGeofenceActive = true;
 
   static const String _latKey = 'silencesync_last_lat';
@@ -111,28 +112,26 @@ class LocationRepository extends ChangeNotifier {
   double _deviceLongitude = 75.3433;
   double _deviceAccuracy = 10.0;
   bool _hasRealGpsFix = false;
+  bool _appInForeground = true;
   Timer? _gpsMonitorTimer;
+
+  bool get _hasEnabledGeofences => _locations.any((l) => l.isEnabled);
+
+  bool _shouldApplyLocationChange(double lat, double lon, double acc) {
+    if (!_hasRealGpsFix) return true;
+    final movedMeters = calculateDistanceMeters(_deviceLatitude, _deviceLongitude, lat, lon);
+    if (movedMeters >= 3.0) return true;
+    final accDelta = (acc - _deviceAccuracy).abs();
+    return accDelta >= 5.0;
+  }
 
   List<GeofenceLocationItem> get locations => List.unmodifiable(_locations);
   bool get isLoading => _isLoading;
   bool get hasLocationPermission => _hasLocationPermission;
   bool get isLocationServiceEnabled => _isLocationServiceEnabled;
-  bool get hasBackgroundLocation => _hasBackgroundLocation;
   bool get isAutoGeofenceActive => _isAutoGeofenceActive;
   double get deviceLatitude => _deviceLatitude;
   double get deviceLongitude => _deviceLongitude;
-  double get deviceAccuracy => _deviceAccuracy;
-  bool get hasRealGpsFix => _hasRealGpsFix;
-
-  String get accuracyDescription {
-    if (_deviceAccuracy <= 15.0) {
-      return 'Pinpoint GPS (±${_deviceAccuracy.toStringAsFixed(1)}m)';
-    } else if (_deviceAccuracy <= 40.0) {
-      return 'Wi-Fi / Fused Fix (±${_deviceAccuracy.toStringAsFixed(0)}m)';
-    } else {
-      return 'Approximate Cell (±${_deviceAccuracy.toStringAsFixed(0)}m)';
-    }
-  }
 
   GeofenceLocationItem? get activeGeofence {
     try {
@@ -164,7 +163,7 @@ class LocationRepository extends ChangeNotifier {
       _deviceLongitude = prefs.getDouble(_lonKey) ?? _deviceLongitude;
 
       if (jsonStr != null && jsonStr.isNotEmpty) {
-        final List<dynamic> list = jsonDecode(jsonStr);
+        final List<dynamic> list = await decodeJsonAsync(jsonStr) as List<dynamic>;
         final loaded = list.map((e) => GeofenceLocationItem.fromJson(e as Map<String, dynamic>)).toList();
         // Remove legacy sample geofences and ensure any sample geofences default to OFF
         _locations = loaded.map((l) {
@@ -188,6 +187,8 @@ class LocationRepository extends ChangeNotifier {
 
       // Listen to live GPS location stream from Android hardware GNSS and network fusion
       _soundService.onLocationUpdate = (lat, lon, acc) {
+        final changed = _shouldApplyLocationChange(lat, lon, acc);
+        if (!changed) return;
         _deviceLatitude = lat;
         _deviceLongitude = lon;
         _deviceAccuracy = acc;
@@ -200,8 +201,10 @@ class LocationRepository extends ChangeNotifier {
         notifyListeners();
       };
 
-      // Refresh real GPS location and verify quiet zones
-      await refreshCurrentLocation();
+      // Only wake GPS immediately on startup when active geofences exist
+      if (_isAutoGeofenceActive && _hasLocationPermission && _isLocationServiceEnabled && _hasEnabledGeofences) {
+        await refreshCurrentLocation();
+      }
       startAutoMonitoring();
     } catch (e) {
       debugPrint('Error loading geofences: $e');
@@ -215,17 +218,23 @@ class LocationRepository extends ChangeNotifier {
     try {
       final loc = await _soundService.getCurrentGpsLocation();
       if (loc != null && (loc['latitude'] ?? 0.0) != 0.0) {
-        _deviceLatitude = loc['latitude'] ?? _deviceLatitude;
-        _deviceLongitude = loc['longitude'] ?? _deviceLongitude;
-        _deviceAccuracy = loc['accuracy'] ?? _deviceAccuracy;
+        final lat = loc['latitude'] ?? _deviceLatitude;
+        final lon = loc['longitude'] ?? _deviceLongitude;
+        final acc = loc['accuracy'] ?? _deviceAccuracy;
+        final changed = _shouldApplyLocationChange(lat, lon, acc);
+        _deviceLatitude = lat;
+        _deviceLongitude = lon;
+        _deviceAccuracy = acc;
         _hasRealGpsFix = true;
         _hasLocationPermission = true;
-        await _persistCoordinates(_deviceLatitude, _deviceLongitude);
 
-        if (_isAutoGeofenceActive) {
-          await checkGeofencesAgainstCoordinates(_deviceLatitude, _deviceLongitude);
+        if (changed) {
+          await _persistCoordinates(_deviceLatitude, _deviceLongitude);
+          if (_isAutoGeofenceActive) {
+            await checkGeofencesAgainstCoordinates(_deviceLatitude, _deviceLongitude);
+          }
+          notifyListeners();
         }
-        notifyListeners();
         return loc;
       }
     } catch (e) {
@@ -248,7 +257,18 @@ class LocationRepository extends ChangeNotifier {
     } catch (_) {}
   }
 
-  /// 100% Free Reverse Geocoding using OpenStreetMap Nominatim and Komoot Photon
+  String? _formatPhotonAddress(Map<String, dynamic> props) {
+    final name = props['name'] as String?;
+    final street = props['street'] as String?;
+    final city = props['city'] as String? ?? props['district'] as String?;
+    final country = props['country'] as String?;
+    final parts = [name, street, city, country]
+        .where((p) => p != null && p.isNotEmpty)
+        .toList();
+    return parts.isEmpty ? null : parts.join(', ');
+  }
+
+  /// 100% Free Reverse Geocoding using Komoot Photon with OpenStreetMap Nominatim fallback.
   /// Converts real GPS coordinates into exact street name, neighborhood, and city.
   Future<String?> reverseGeocodeCoordinates(double lat, double lon) async {
     // 1. Try Komoot Photon (Fast, free OpenStreetMap API)
@@ -256,17 +276,13 @@ class LocationRepository extends ChangeNotifier {
       final photonUri = Uri.parse('https://photon.komoot.io/reverse?lat=$lat&lon=$lon');
       final res = await http.get(photonUri).timeout(const Duration(seconds: 3));
       if (res.statusCode == 200) {
-        final data = jsonDecode(res.body);
+        final data = await decodeJsonAsync(res.body);
         final features = data['features'] as List?;
         if (features != null && features.isNotEmpty) {
           final props = features.first['properties'] as Map<String, dynamic>?;
           if (props != null) {
-            final name = props['name'] as String?;
-            final street = props['street'] as String?;
-            final city = props['city'] as String? ?? props['district'] as String?;
-            final country = props['country'] as String?;
-            final parts = [name, street, city, country].where((p) => p != null && p.isNotEmpty).toList();
-            if (parts.isNotEmpty) return parts.join(', ');
+            final formatted = _formatPhotonAddress(props);
+            if (formatted != null) return formatted;
           }
         }
       }
@@ -280,7 +296,7 @@ class LocationRepository extends ChangeNotifier {
         headers: {'User-Agent': 'SilenceSync-App/1.0 (contact@silencesync.app)'},
       ).timeout(const Duration(seconds: 3));
       if (res.statusCode == 200) {
-        final data = jsonDecode(res.body);
+        final data = await decodeJsonAsync(res.body);
         final displayName = data['display_name'] as String?;
         if (displayName != null && displayName.isNotEmpty) {
           return displayName;
@@ -289,6 +305,67 @@ class LocationRepository extends ChangeNotifier {
     } catch (_) {}
 
     return null;
+  }
+
+  /// Forward geocoding search using Komoot Photon with OpenStreetMap Nominatim fallback.
+  Future<List<Map<String, dynamic>>> searchPlaces(String query) async {
+    final q = query.trim();
+    if (q.isEmpty) return const [];
+
+    // 1. Komoot Photon search
+    try {
+      final uri = Uri.parse(
+        'https://photon.komoot.io/api/?q=${Uri.encodeComponent(q)}&limit=6',
+      );
+      final res = await http.get(uri).timeout(const Duration(seconds: 4));
+      if (res.statusCode == 200) {
+        final data = await decodeJsonAsync(res.body);
+        final features = data['features'] as List?;
+        if (features != null && features.isNotEmpty) {
+          final results = features.map<Map<String, dynamic>>((f) {
+            final coords = (f['geometry'] as Map<String, dynamic>?)?['coordinates'] as List?;
+            final lon = (coords?[0] as num?)?.toDouble() ?? 0.0;
+            final lat = (coords?[1] as num?)?.toDouble() ?? 0.0;
+            final props = f['properties'] as Map<String, dynamic>? ?? {};
+            final name = (props['name'] as String?) ?? q;
+            return {
+              'name': name,
+              'address': _formatPhotonAddress(props) ?? name,
+              'latitude': lat,
+              'longitude': lon,
+            };
+          }).where((r) => r['latitude'] != 0.0 && r['longitude'] != 0.0).toList();
+          if (results.isNotEmpty) return results;
+        }
+      }
+    } catch (_) {}
+
+    // 2. OpenStreetMap Nominatim fallback
+    try {
+      final uri = Uri.parse(
+        'https://nominatim.openstreetmap.org/search?q=${Uri.encodeComponent(q)}&format=json&limit=5&addressdetails=1',
+      );
+      final res = await http.get(
+        uri,
+        headers: {'User-Agent': 'QuiteTime-AndroidApp/1.0 (contact@quitetime.app)'},
+      ).timeout(const Duration(seconds: 5));
+      if (res.statusCode == 200) {
+        final List<dynamic> data = await decodeJsonAsync(res.body) as List<dynamic>;
+        return data.map((item) {
+          return {
+            'name': (item['name'] ??
+                    item['display_name']?.toString().split(',').first ??
+                    q)
+                .toString(),
+            'address': (item['display_name'] ?? '').toString(),
+            'latitude': double.tryParse(item['lat']?.toString() ?? '0') ?? 0.0,
+            'longitude': double.tryParse(item['lon']?.toString() ?? '0') ?? 0.0,
+          };
+        }).where((r) => (r['latitude'] as double) != 0.0).toList();
+      }
+    } catch (_) {}
+
+    return const [];
   }
 
   /// Automatically silences device when inside a place, and restores sound when exiting
@@ -366,8 +443,6 @@ class LocationRepository extends ChangeNotifier {
     }
   }
 
-  bool get isAutoSilencingActive => _isAutoGeofenceActive;
-
   void setAutoGeofenceActive(bool active) async {
     _isAutoGeofenceActive = active;
     notifyListeners();
@@ -377,18 +452,39 @@ class LocationRepository extends ChangeNotifier {
     } catch (_) {}
 
     if (active) {
-      await refreshCurrentLocation();
+      startAutoMonitoring();
+      if (_hasEnabledGeofences) {
+        await refreshCurrentLocation();
+      }
+    } else {
+      stopAutoMonitoring();
     }
+  }
+
+  void setAppInForeground(bool inForeground) {
+    if (_appInForeground == inForeground) return;
+    _appInForeground = inForeground;
+    startAutoMonitoring();
   }
 
   void startAutoMonitoring() {
     _gpsMonitorTimer?.cancel();
-    final isTest = WidgetsBinding.instance.runtimeType.toString().toLowerCase().contains('test');
-    if (!isTest) {
-      _soundService.startLocationMonitoring();
-      // Periodically refresh GPS location every 20 seconds
-      _gpsMonitorTimer = Timer.periodic(const Duration(seconds: 20), (_) {
-        refreshCurrentLocation();
+    _gpsMonitorTimer = null;
+    if (isFlutterTestEnvironment) return;
+
+    final shouldMonitor = _isAutoGeofenceActive && _hasEnabledGeofences;
+    if (!shouldMonitor) {
+      _soundService.stopLocationMonitoring();
+      return;
+    }
+
+    _soundService.startLocationMonitoring();
+    if (_appInForeground) {
+      // Relaxed safety refresh while foregrounded; native listener handles live movement
+      _gpsMonitorTimer = Timer.periodic(const Duration(seconds: 60), (_) {
+        if (_appInForeground && _isAutoGeofenceActive && _hasEnabledGeofences) {
+          refreshCurrentLocation();
+        }
       });
     }
   }
@@ -436,6 +532,7 @@ class LocationRepository extends ChangeNotifier {
     _locations.insert(0, item);
     notifyListeners();
     await _persist();
+    startAutoMonitoring();
     await _activityService.logActivity(
       title: 'Geofence Zone Added',
       subtitle: '${item.name} (${item.radiusMeters.toInt()}m radius)',
@@ -450,6 +547,7 @@ class LocationRepository extends ChangeNotifier {
       _locations[idx] = item;
       notifyListeners();
       await _persist();
+      startAutoMonitoring();
     }
   }
 
@@ -460,6 +558,7 @@ class LocationRepository extends ChangeNotifier {
     _locations.removeWhere((l) => l.id == id);
     notifyListeners();
     await _persist();
+    startAutoMonitoring();
 
     await _activityService.logActivity(
       title: 'Geofence Removed: $name',
@@ -480,6 +579,7 @@ class LocationRepository extends ChangeNotifier {
       _locations[idx] = current.copyWith(isEnabled: enabled);
       notifyListeners();
       await _persist();
+      startAutoMonitoring();
 
       await _activityService.logActivity(
         title: '${enabled ? "Enabled" : "Paused"} Zone: ${current.name}',
@@ -529,15 +629,5 @@ class LocationRepository extends ChangeNotifier {
         statusLabel: 'NORMAL',
       );
     }
-  }
-
-  void toggleLocationPermission() {
-    _hasLocationPermission = !_hasLocationPermission;
-    notifyListeners();
-  }
-
-  void toggleBackgroundLocation() {
-    _hasBackgroundLocation = !_hasBackgroundLocation;
-    notifyListeners();
   }
 }

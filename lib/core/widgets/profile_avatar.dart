@@ -63,6 +63,8 @@ class ProfileAvatar extends StatelessWidget {
   Widget build(BuildContext context) {
     final bg = backgroundColor ?? AppColors.primary(context);
     final hasAsset = avatarAsset != null && avatarAsset!.isNotEmpty;
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final decodePx = (size * dpr).round().clamp(32, 512);
 
     return Container(
       width: size,
@@ -78,6 +80,8 @@ class ProfileAvatar extends StatelessWidget {
               avatarAsset!,
               width: size,
               height: size,
+              cacheWidth: decodePx,
+              cacheHeight: decodePx,
               fit: BoxFit.cover,
               errorBuilder: (_, _, _) => _initialsText(),
             )
@@ -125,8 +129,6 @@ class ProfileAvatarPickerSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final primary = AppColors.primary(context);
-
     return CommonBottomSheet(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -173,17 +175,41 @@ class ProfileAvatarPickerSheet extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      Expanded(child: _buildOptionTile(context, primary, 0)),
+                      Expanded(
+                        child: _AvatarOptionTile(
+                          index: 0,
+                          selectedAsset: selectedAsset,
+                          onSelect: onSelect,
+                        ),
+                      ),
                       const SizedBox(width: 12),
-                      Expanded(child: _buildOptionTile(context, primary, 1)),
+                      Expanded(
+                        child: _AvatarOptionTile(
+                          index: 1,
+                          selectedAsset: selectedAsset,
+                          onSelect: onSelect,
+                        ),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 12),
                   Row(
                     children: [
-                      Expanded(child: _buildOptionTile(context, primary, 2)),
+                      Expanded(
+                        child: _AvatarOptionTile(
+                          index: 2,
+                          selectedAsset: selectedAsset,
+                          onSelect: onSelect,
+                        ),
+                      ),
                       const SizedBox(width: 12),
-                      Expanded(child: _buildOptionTile(context, primary, 3)),
+                      Expanded(
+                        child: _AvatarOptionTile(
+                          index: 3,
+                          selectedAsset: selectedAsset,
+                          onSelect: onSelect,
+                        ),
+                      ),
                     ],
                   ),
                 ],
@@ -215,8 +241,22 @@ class ProfileAvatarPickerSheet extends StatelessWidget {
       ),
     );
   }
+}
 
-  Widget _buildOptionTile(BuildContext context, Color primary, int index) {
+class _AvatarOptionTile extends StatelessWidget {
+  final int index;
+  final String? selectedAsset;
+  final ValueChanged<String?> onSelect;
+
+  const _AvatarOptionTile({
+    required this.index,
+    required this.selectedAsset,
+    required this.onSelect,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final primary = AppColors.primary(context);
     final option = ProfileAvatars.options[index];
     final isSelected = selectedAsset == option.assetPath;
     final isDefault = option.assetPath == ProfileAvatars.defaultAvatarAsset;

@@ -56,16 +56,6 @@ class BackgroundReliabilityStatus {
       hasNotificationPermission &&
       hasLocationPermission;
 
-  int get missingPermissionsCount {
-    int count = 0;
-    if (!hasDndAccess) count++;
-    if (!isBatteryOptimizationIgnored) count++;
-    if (!canScheduleExactAlarms) count++;
-    if (!hasNotificationPermission) count++;
-    if (!hasLocationPermission) count++;
-    return count;
-  }
-
   factory BackgroundReliabilityStatus.fallback() {
     return const BackgroundReliabilityStatus(
       hasDndAccess: true,
@@ -290,23 +280,6 @@ class SoundSchedulerService {
     }
   }
 
-  Future<List<Map<String, String>>> getDeviceContacts() async {
-    if (!_isAndroid) return [];
-    try {
-      final dynamic result = await _channel.invokeMethod('getDeviceContacts');
-      if (result is List) {
-        return result.whereType<Map>().map((m) => {
-          'name': m['name']?.toString() ?? '',
-          'phoneNumber': m['phoneNumber']?.toString() ?? '',
-        }).toList();
-      }
-      return [];
-    } on PlatformException catch (e) {
-      debugPrint('Error reading device contacts: ${e.message}');
-      return [];
-    }
-  }
-
   Future<bool> setFlipToSilenceEnabled(bool enabled, {String mode = 'SILENT'}) async {
     if (!_isAndroid) return true;
     try {
@@ -351,17 +324,6 @@ class SoundSchedulerService {
     } on PlatformException catch (e) {
       debugPrint('Error getting background reliability status: ${e.message}');
       return BackgroundReliabilityStatus.fallback();
-    }
-  }
-
-  Future<String> getCurrentRingerMode() async {
-    if (!_isAndroid) return 'NORMAL';
-    try {
-      final String? result = await _channel.invokeMethod<String>('getCurrentRingerMode');
-      return result ?? 'NORMAL';
-    } on PlatformException catch (e) {
-      debugPrint('Error getting ringer mode: ${e.message}');
-      return 'NORMAL';
     }
   }
 

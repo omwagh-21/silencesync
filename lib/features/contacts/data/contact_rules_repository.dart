@@ -3,7 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/services/activity_service.dart';
 import '../../../core/services/sound_scheduler_service.dart';
-import '../../calls/data/emergency_calls_repository.dart';
+import '../../../core/utils/json_utils.dart';
+import '../../../core/utils/phone_utils.dart';
 import '../domain/models/contact_rule.dart';
 
 class ContactRulesRepository extends ChangeNotifier {
@@ -31,7 +32,7 @@ class ContactRulesRepository extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       final jsonStr = prefs.getString(_prefsKey);
       if (jsonStr != null && jsonStr.isNotEmpty) {
-        final List<dynamic> list = jsonDecode(jsonStr);
+        final List<dynamic> list = await decodeJsonAsync(jsonStr) as List<dynamic>;
         final loaded = list.map((e) => ContactRule.fromJson(e as Map<String, dynamic>)).toList();
         // Remove legacy sample contact rules from previously saved preferences
         _rules = loaded
@@ -57,19 +58,12 @@ class ContactRulesRepository extends ChangeNotifier {
   }
 
   ContactRule? findMatchingRule(String incomingNumber) {
-    final normalizedIncoming = EmergencyCallsRepository.normalizeNumber(incomingNumber);
-    if (normalizedIncoming.isEmpty) return null;
+    if (PhoneUtils.normalize(incomingNumber).isEmpty) return null;
 
     for (final rule in _rules) {
       if (!rule.isEnabled) continue;
-      final normalizedRuleNumber = EmergencyCallsRepository.normalizeNumber(rule.phoneNumber);
-      if (normalizedRuleNumber.isEmpty) continue;
-
-      final isMatch = normalizedIncoming == normalizedRuleNumber ||
-          (normalizedIncoming.length >= 7 && normalizedRuleNumber.endsWith(normalizedIncoming)) ||
-          (normalizedRuleNumber.length >= 7 && normalizedIncoming.endsWith(normalizedRuleNumber));
-
-      if (isMatch && rule.isCurrentlyActive()) {
+      if (PhoneUtils.numbersMatch(incomingNumber, rule.phoneNumber) &&
+          rule.isCurrentlyActive()) {
         return rule;
       }
     }

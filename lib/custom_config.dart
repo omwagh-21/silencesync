@@ -20,7 +20,6 @@ class CustomConfig {
 
   static const String appName = 'QuiteTime';
   static const String appTagline = 'Smart Sound Automation.';
-  static const String appSubtitle = 'Automated Sound Profile & Schedule Control';
   static const String splashFooterText = 'Smart Sound Automation';
 
   // ===========================================================================
@@ -104,12 +103,8 @@ class CustomConfig {
   // ===========================================================================
 
   static const String welcomeMessage = 'Welcome to QuiteTime';
-  static const String dashboardGreetingPrefix = 'Hello';
-  static const String dashboardFallbackTitle = 'QuiteTime';
   static const String dashboardActiveRoutineTitle = 'Active Automation';
-  static const String dashboardSoundStatusTitle = 'Sound Status';
   static const String dashboardTodaysRoutinesTitle = "Today's Routines";
-  static const String dashboardTodaysRoutinesSubtitle = 'Scheduled for today';
   static const String dashboardRecentActivityTitle = 'Recent Activity';
   static const String dashboardNextAutomationTitle = 'Next Automation';
 
@@ -209,8 +204,6 @@ class CustomConfig {
   // 12. FEATURE VISIBILITY FLAGS
   // ===========================================================================
 
-  static const bool showDashboardWelcomeBanner = false;
-  static const bool showBackgroundSetupBanner = true;
   static const bool showGuestModeBanner = true;
   static const bool showManualSoundControls = true;
   static const bool showFlipToSilenceCard = true;

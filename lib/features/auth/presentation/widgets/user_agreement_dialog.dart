@@ -110,30 +110,23 @@ class UserAgreementDialog extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _buildSection(
-                      context: context,
+                    _AgreementSection(
                       title: '1. Acceptance of Terms',
                       content:
                           'By using ${CustomConfig.appName} ("the Application"), including Sign In, Account Creation, or Guest Demo Mode, you acknowledge that you have read, understood, and agreed to be bound by this User Agreement and Privacy Policy.',
-                      isDark: isDark,
-                      primaryAccent: primaryAccent,
                       textPrimary: textPrimary,
                       textSecondary: textSecondary,
                     ),
                     const SizedBox(height: 16),
-                    _buildSection(
-                      context: context,
+                    _AgreementSection(
                       title: '2. Sound Silencing & Automation',
                       content:
                           '${CustomConfig.appName} controls your device audio profiles (Silent, Vibrate, and Normal) according to your scheduled time routines, calendar meetings, geofence locations, and manual overrides. The app operates locally on your device to execute sound transitions.',
-                      isDark: isDark,
-                      primaryAccent: primaryAccent,
                       textPrimary: textPrimary,
                       textSecondary: textSecondary,
                     ),
                     const SizedBox(height: 16),
-                    _buildSection(
-                      context: context,
+                    _AgreementSection(
                       title: '3. Device Permissions & Privacy',
                       content:
                           '${CustomConfig.appName} requires specific system permissions solely to deliver smart silencing:\n'
@@ -142,42 +135,31 @@ class UserAgreementDialog extends StatelessWidget {
                           '• SMS Receiver: To mute alert chimes for user-designated muted numbers.\n'
                           '• Location (Optional): To enable location-based silent geofences.\n\n'
                           'We do NOT sell, lease, or distribute your private contacts, call logs, SMS contents, or location history.',
-                      isDark: isDark,
-                      primaryAccent: primaryAccent,
                       textPrimary: textPrimary,
                       textSecondary: textSecondary,
                     ),
                     const SizedBox(height: 16),
-                    _buildSection(
-                      context: context,
+                    _AgreementSection(
                       title: '4. Emergency Overrides & Safeguards',
                       content:
                           '${CustomConfig.appName} includes safeguards such as Repeated Call Detection and VIP Contact Whitelisting to allow critical incoming calls through during quiet hours. While ${CustomConfig.appName} strives for maximum reliability, users acknowledge that cellular network limitations, third-party OS battery killers, and OEM background restrictions may occasionally affect ringer adjustments.',
-                      isDark: isDark,
-                      primaryAccent: primaryAccent,
                       textPrimary: textPrimary,
                       textSecondary: textSecondary,
                     ),
                     const SizedBox(height: 16),
-                    _buildSection(
-                      context: context,
+                    _AgreementSection(
                       title: '5. Account & Guest Access',
                       content:
                           '• Registered Accounts: Account info is securely authenticated via Firebase Auth.\n'
                           '• Guest Mode: Allows exploring local routines and meetings without cloud synchronization. Guest data is retained on the local device only.',
-                      isDark: isDark,
-                      primaryAccent: primaryAccent,
                       textPrimary: textPrimary,
                       textSecondary: textSecondary,
                     ),
                     const SizedBox(height: 16),
-                    _buildSection(
-                      context: context,
+                    _AgreementSection(
                       title: '6. Updates & Inquiries',
                       content:
                           'We may update these terms periodically to reflect new features or platform requirements. Continued use after changes indicates acceptance.',
-                      isDark: isDark,
-                      primaryAccent: primaryAccent,
                       textPrimary: textPrimary,
                       textSecondary: textSecondary,
                     ),
@@ -204,7 +186,7 @@ class UserAgreementDialog extends StatelessWidget {
                         padding: const EdgeInsets.symmetric(vertical: 13),
                       ),
                       onPressed: () => Navigator.of(context).pop(false),
-                      child: Text(
+                      child: const Text(
                         'Decline',
                         style: TextStyle(
                           fontFamily: AppTypography.fontFamily,
@@ -232,7 +214,7 @@ class UserAgreementDialog extends StatelessWidget {
                         onAccept?.call();
                       },
                       icon: const Icon(Icons.check_rounded, size: 17),
-                      label: Text(
+                      label: const Text(
                         'Accept & Agree',
                         style: TextStyle(
                           fontFamily: AppTypography.fontFamily,
@@ -250,16 +232,23 @@ class UserAgreementDialog extends StatelessWidget {
       ),
     );
   }
+}
 
-  Widget _buildSection({
-    required BuildContext context,
-    required String title,
-    required String content,
-    required bool isDark,
-    required Color primaryAccent,
-    required Color textPrimary,
-    required Color textSecondary,
-  }) {
+class _AgreementSection extends StatelessWidget {
+  final String title;
+  final String content;
+  final Color textPrimary;
+  final Color textSecondary;
+
+  const _AgreementSection({
+    required this.title,
+    required this.content,
+    required this.textPrimary,
+    required this.textSecondary,
+  });
+
+  @override
+  Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

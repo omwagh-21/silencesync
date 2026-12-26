@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../utils/json_utils.dart';
 
 enum ActivityType { sound, schedule, location, meeting, call }
 
@@ -100,7 +101,7 @@ class ActivityService extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       final jsonStr = prefs.getString(_prefsKey);
       if (jsonStr != null && jsonStr.isNotEmpty) {
-        final List<dynamic> list = jsonDecode(jsonStr);
+        final List<dynamic> list = await decodeJsonAsync(jsonStr) as List<dynamic>;
         final loaded = list.map((e) => ActivityItem.fromJson(e as Map<String, dynamic>)).toList();
         // Remove legacy sample activities
         _activities = loaded.where((a) => !const {'act_1', 'act_2', 'act_3', 'act_4', 'act_5'}.contains(a.id)).toList();
@@ -153,6 +154,4 @@ class ActivityService extends ChangeNotifier {
     notifyListeners();
     await _persist();
   }
-
-  Future<void> clearActivities() => clearAll();
 }

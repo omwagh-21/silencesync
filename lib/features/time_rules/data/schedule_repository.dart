@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/services/activity_service.dart';
 import '../../../core/services/sound_scheduler_service.dart';
+import '../../../core/utils/json_utils.dart';
 import '../../../custom_config.dart';
 import '../../rules/data/rule_engine_service.dart';
 import '../../rules/domain/models/active_rule.dart';
@@ -36,7 +37,6 @@ class ScheduleRepository extends ChangeNotifier {
   bool get hasLocationPermission => _reliabilityStatus.hasLocationPermission;
   bool get isBackgroundServiceRunning => _reliabilityStatus.isBackgroundServiceRunning;
   bool get isBackgroundServiceEnabled => _reliabilityStatus.isBackgroundServiceEnabled;
-  bool get isFullyConfiguredForBackground => _reliabilityStatus.isFullyConfigured;
 
   TimeSchedule? get activeSchedule {
     for (final s in _schedules) {
@@ -140,7 +140,7 @@ class ScheduleRepository extends ChangeNotifier {
 
     if (jsonStr != null && jsonStr.isNotEmpty) {
       try {
-        final List<dynamic> list = jsonDecode(jsonStr);
+        final List<dynamic> list = await decodeJsonAsync(jsonStr) as List<dynamic>;
         _schedules = list.map((e) => TimeSchedule.fromJson(e as Map<String, dynamic>)).toList();
         // Ensure only one sample schedule is shown by pruning legacy sample routine_sleep
         if (_schedules.any((s) => s.id == 'routine_sleep')) {

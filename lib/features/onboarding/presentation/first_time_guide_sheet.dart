@@ -370,6 +370,8 @@ class _FirstTimeGuideSheetState extends State<FirstTimeGuideSheet> {
               borderRadius: BorderRadius.circular(Spacing.radiusMd),
               child: Image.asset(
                 'assets/images/silencesync_heritage_refresh.png',
+                cacheWidth: (72 * MediaQuery.devicePixelRatioOf(context)).round().clamp(64, 512),
+                cacheHeight: (72 * MediaQuery.devicePixelRatioOf(context)).round().clamp(64, 512),
                 fit: BoxFit.contain,
                 errorBuilder: (context, error, stackTrace) => Icon(
                   Icons.volume_off_rounded,

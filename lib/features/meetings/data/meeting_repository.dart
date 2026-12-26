@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/services/activity_service.dart';
 import '../../../core/services/sound_scheduler_service.dart';
+import '../../../core/utils/json_utils.dart';
+import '../../../core/utils/runtime_utils.dart';
 import '../../../custom_config.dart';
 import '../../rules/data/rule_engine_service.dart';
 import '../../rules/domain/models/active_rule.dart';
@@ -61,26 +63,6 @@ class MeetingEventItem {
       endTime.hour,
       endTime.minute,
     );
-  }
-
-  String get relativeLabel {
-    final now = DateTime.now();
-    if (now.isAfter(startTime) && now.isBefore(endTime)) {
-      return 'In progress';
-    }
-    if (now.isAfter(endTime)) {
-      return 'Completed';
-    }
-
-    final diff = startTime.difference(now);
-    if (diff.inMinutes < 60) {
-      return 'Starts in ${diff.inMinutes} mins';
-    } else if (diff.inHours < 24) {
-      return 'Starts in ${diff.inHours} hrs';
-    } else {
-      final days = diff.inDays;
-      return days == 1 ? 'Starts tomorrow' : 'In $days days';
-    }
   }
 
   int get durationMinutes => endTime.difference(startTime).inMinutes;
@@ -158,13 +140,15 @@ class MeetingRepository extends ChangeNotifier {
   bool _onlyBusyEvents = true;
   Timer? _activeMeetingCheckerTimer;
   String? _currentlyActiveMeetingId;
+  bool _initialized = false;
+  Future<void>? _initFuture;
+  bool _appInForeground = true;
 
   List<MeetingEventItem> get meetings => List.unmodifiable(_meetings);
   bool get calendarSyncEnabled => _calendarSyncEnabled;
   int get bufferMinutes => _bufferMinutes;
   SilenceMode get defaultSilenceMode => _defaultSilenceMode;
   bool get onlyBusyEvents => _onlyBusyEvents;
-  String? get currentlyActiveMeetingId => _currentlyActiveMeetingId;
 
   MeetingEventItem? get activeMeeting {
     try {
@@ -174,7 +158,14 @@ class MeetingRepository extends ChangeNotifier {
     }
   }
 
-  Future<void> initialize() async {
+  Future<void> initialize() {
+    if (_initialized) return Future.value();
+    return _initFuture ??= _initializeInternal().whenComplete(() {
+      _initFuture = null;
+    });
+  }
+
+  Future<void> _initializeInternal() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       _calendarSyncEnabled = prefs.getBool(_syncKey) ?? true;
@@ -190,7 +181,7 @@ class MeetingRepository extends ChangeNotifier {
 
       final jsonStr = prefs.getString(_prefsKey);
       if (jsonStr != null && jsonStr.isNotEmpty) {
-        final List<dynamic> list = jsonDecode(jsonStr);
+        final List<dynamic> list = await decodeJsonAsync(jsonStr) as List<dynamic>;
         _meetings = list.map((e) => MeetingEventItem.fromJson(e as Map<String, dynamic>)).toList();
         // Ensure sample meeting meet_default is OFF by default
         final sampleIdx = _meetings.indexWhere((m) => m.id == 'meet_default');
@@ -219,6 +210,7 @@ class MeetingRepository extends ChangeNotifier {
         await _persist();
       }
 
+      _initialized = true;
       notifyListeners();
       _startMeetingMonitoring();
     } catch (e) {
@@ -226,10 +218,16 @@ class MeetingRepository extends ChangeNotifier {
     }
   }
 
+  void setAppInForeground(bool inForeground) {
+    if (_appInForeground == inForeground) return;
+    _appInForeground = inForeground;
+    _startMeetingMonitoring();
+  }
+
   void _startMeetingMonitoring() {
     _activeMeetingCheckerTimer?.cancel();
-    final isTest = WidgetsBinding.instance.runtimeType.toString().toLowerCase().contains('test');
-    if (!isTest) {
+    _activeMeetingCheckerTimer = null;
+    if (!isFlutterTestEnvironment && _appInForeground) {
       _checkAndApplyActiveMeeting();
       _activeMeetingCheckerTimer = Timer.periodic(const Duration(seconds: 15), (_) {
         _checkAndApplyActiveMeeting();
