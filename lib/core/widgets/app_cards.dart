@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_typography.dart';
 import '../theme/spacing.dart';
 
 /// AppStatusCard: Used for displaying status headers, active mode banners, and live metrics.
@@ -26,7 +27,7 @@ class AppStatusCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final accent = statusColor ?? AppColors.primary;
+    final accent = statusColor ?? (isDark ? AppColors.darkPrimary : AppColors.primary);
 
     return Container(
       decoration: BoxDecoration(
@@ -38,9 +39,9 @@ class AppStatusCard extends StatelessWidget {
         ),
         boxShadow: [
           BoxShadow(
-            color: isDark ? const Color(0x33000000) : const Color(0x0A0B1020),
-            blurRadius: 16,
-            offset: const Offset(0, 4),
+            color: isDark ? const Color(0x22000000) : const Color(0x06182230),
+            blurRadius: 10,
+            offset: const Offset(0, 2),
           ),
         ],
       ),
@@ -50,7 +51,7 @@ class AppStatusCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(Spacing.radiusLg),
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.all(18),
+            padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
@@ -60,19 +61,15 @@ class AppStatusCard extends StatelessWidget {
                   children: [
                     if (icon != null) ...[
                       Container(
-                        width: 44,
-                        height: 44,
+                        width: 40,
+                        height: 40,
                         decoration: BoxDecoration(
-                          color: accent.withValues(alpha: isDark ? 0.2 : 0.12),
+                          color: accent.withValues(alpha: isDark ? 0.18 : 0.10),
                           borderRadius: BorderRadius.circular(Spacing.radiusMd),
-                          border: Border.all(
-                            color: accent.withValues(alpha: 0.3),
-                            width: 1,
-                          ),
                         ),
-                        child: Icon(icon, color: accent, size: 22),
+                        child: Icon(icon, color: accent, size: 20),
                       ),
-                      const SizedBox(width: 14),
+                      const SizedBox(width: 12),
                     ],
                     Expanded(
                       child: Column(
@@ -81,8 +78,9 @@ class AppStatusCard extends StatelessWidget {
                           Text(
                             title,
                             style: TextStyle(
+                              fontFamily: AppTypography.fontFamily,
                               fontSize: 16,
-                              fontWeight: FontWeight.w700,
+                              fontWeight: FontWeight.w600,
                               color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
                               letterSpacing: -0.2,
                             ),
@@ -91,6 +89,7 @@ class AppStatusCard extends StatelessWidget {
                           Text(
                             subtitle,
                             style: TextStyle(
+                              fontFamily: AppTypography.fontFamily,
                               fontSize: 12.5,
                               color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
                               height: 1.35,
@@ -103,7 +102,7 @@ class AppStatusCard extends StatelessWidget {
                   ],
                 ),
                 if (child != null) ...[
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 12),
                   child!,
                 ],
               ],
@@ -125,7 +124,7 @@ class AppSurfaceCard extends StatelessWidget {
   const AppSurfaceCard({
     super.key,
     required this.child,
-    this.padding = const EdgeInsets.all(16),
+    this.padding = Spacing.cardPadding,
     this.onTap,
     this.borderColor,
   });
@@ -144,9 +143,9 @@ class AppSurfaceCard extends StatelessWidget {
         ),
         boxShadow: [
           BoxShadow(
-            color: isDark ? const Color(0x33000000) : const Color(0x080B1020),
-            blurRadius: 14,
-            offset: const Offset(0, 4),
+            color: isDark ? const Color(0x22000000) : const Color(0x06182230),
+            blurRadius: 10,
+            offset: const Offset(0, 2),
           ),
         ],
       ),
@@ -164,4 +163,3 @@ class AppSurfaceCard extends StatelessWidget {
     );
   }
 }
-

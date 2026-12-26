@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_typography.dart';
 import '../theme/spacing.dart';
 
 /// Clean, consistent section headers with optional action/badge.
@@ -20,6 +21,7 @@ class AppSectionHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final primaryColor = isDark ? AppColors.darkPrimary : AppColors.primary;
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: Spacing.sm),
@@ -30,7 +32,7 @@ class AppSectionHeader extends StatelessWidget {
             Icon(
               icon,
               size: 20,
-              color: AppColors.primary,
+              color: primaryColor,
             ),
             const SizedBox(width: 8),
           ],
@@ -42,18 +44,20 @@ class AppSectionHeader extends StatelessWidget {
                 Text(
                   title,
                   style: TextStyle(
-                    fontSize: 16.5,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.3,
+                    fontFamily: AppTypography.fontFamily,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: -0.2,
                     color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
                   ),
                 ),
                 if (subtitle != null) ...[
-                  const SizedBox(height: 1),
+                  const SizedBox(height: 2),
                   Text(
                     subtitle!,
                     style: TextStyle(
-                      fontSize: 12,
+                      fontFamily: AppTypography.fontFamily,
+                      fontSize: 12.5,
                       color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
                     ),
                   ),
@@ -67,4 +71,3 @@ class AppSectionHeader extends StatelessWidget {
     );
   }
 }
-

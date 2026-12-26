@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_typography.dart';
 import '../theme/spacing.dart';
 
 /// Reusable SilenceMode selector segment chips (Normal, Vibrate, Silent, DND).
@@ -43,18 +45,22 @@ class AppModeSelector extends StatelessWidget {
 
           return Expanded(
             child: GestureDetector(
-              onTap: () => onModeChanged(m['code'] as String),
+              onTap: () {
+                HapticFeedback.selectionClick();
+                onModeChanged(m['code'] as String);
+              },
               child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                padding: const EdgeInsets.symmetric(vertical: 9),
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.easeOutCubic,
+                padding: const EdgeInsets.symmetric(vertical: 10),
                 decoration: BoxDecoration(
                   color: isSelected ? activeColor : Colors.transparent,
                   borderRadius: BorderRadius.circular(Spacing.radiusSm),
                   boxShadow: isSelected
                       ? [
                           BoxShadow(
-                            color: activeColor.withValues(alpha: 0.35),
-                            blurRadius: 8,
+                            color: activeColor.withValues(alpha: 0.25),
+                            blurRadius: 6,
                             offset: const Offset(0, 2),
                           ),
                         ]
@@ -74,8 +80,9 @@ class AppModeSelector extends StatelessWidget {
                     Text(
                       m['label'] as String,
                       style: TextStyle(
+                        fontFamily: AppTypography.fontFamily,
                         fontSize: 12,
-                        fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
+                        fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
                         color: isSelected
                             ? Colors.white
                             : (isDark ? AppColors.darkTextPrimary : AppColors.textPrimary),
@@ -91,4 +98,3 @@ class AppModeSelector extends StatelessWidget {
     );
   }
 }
-

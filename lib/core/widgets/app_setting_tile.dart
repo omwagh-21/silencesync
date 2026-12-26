@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_typography.dart';
 import '../theme/spacing.dart';
 
 /// AppSettingTile: Clean, unified settings list tile with icon badge, title, subtitle and trailing switch/chevron.
@@ -28,8 +29,8 @@ class AppSettingTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final primaryColor = iconColor ?? AppColors.primary;
-    final bgColor = iconBackgroundColor ?? primaryColor.withValues(alpha: isDark ? 0.20 : 0.12);
+    final primaryColor = iconColor ?? (isDark ? AppColors.darkPrimary : AppColors.primary);
+    final bgColor = iconBackgroundColor ?? primaryColor.withValues(alpha: isDark ? 0.18 : 0.10);
 
     return Column(
       children: [
@@ -43,13 +44,13 @@ class AppSettingTile extends StatelessWidget {
               child: Row(
                 children: [
                   Container(
-                    width: 40,
-                    height: 40,
+                    width: 38,
+                    height: 38,
                     decoration: BoxDecoration(
                       color: bgColor,
-                      borderRadius: BorderRadius.circular(Spacing.radiusMd),
+                      borderRadius: BorderRadius.circular(Spacing.radiusSm),
                     ),
-                    child: Icon(icon, color: primaryColor, size: 20),
+                    child: Icon(icon, color: primaryColor, size: 19),
                   ),
                   const SizedBox(width: 14),
                   Expanded(
@@ -59,6 +60,7 @@ class AppSettingTile extends StatelessWidget {
                         Text(
                           title,
                           style: TextStyle(
+                            fontFamily: AppTypography.fontFamily,
                             fontSize: 14.5,
                             fontWeight: FontWeight.w600,
                             color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
@@ -69,6 +71,7 @@ class AppSettingTile extends StatelessWidget {
                           Text(
                             subtitle!,
                             style: TextStyle(
+                              fontFamily: AppTypography.fontFamily,
                               fontSize: 12,
                               color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
                             ),
@@ -93,11 +96,10 @@ class AppSettingTile extends StatelessWidget {
         if (showDivider)
           Divider(
             height: 1,
-            indent: 68,
+            indent: 66,
             color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
           ),
       ],
     );
   }
 }
-

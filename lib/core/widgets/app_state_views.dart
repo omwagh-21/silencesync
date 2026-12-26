@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_typography.dart';
 import '../theme/spacing.dart';
 import 'app_buttons.dart';
 
@@ -25,7 +26,7 @@ class AppEmptyState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final accent = iconColor ?? AppColors.primary;
+    final accent = iconColor ?? (isDark ? AppColors.darkPrimary : AppColors.primary);
 
     return Center(
       child: Padding(
@@ -34,25 +35,22 @@ class AppEmptyState extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              width: 72,
-              height: 72,
+              width: 64,
+              height: 64,
               decoration: BoxDecoration(
-                color: accent.withValues(alpha: isDark ? 0.16 : 0.10),
+                color: accent.withValues(alpha: isDark ? 0.16 : 0.08),
                 shape: BoxShape.circle,
-                border: Border.all(
-                  color: accent.withValues(alpha: 0.25),
-                  width: 1.5,
-                ),
               ),
-              child: Icon(icon, size: 34, color: accent),
+              child: Icon(icon, size: 30, color: accent),
             ),
             const SizedBox(height: Spacing.xl),
             Text(
               title,
               textAlign: TextAlign.center,
               style: TextStyle(
+                fontFamily: AppTypography.fontFamily,
                 fontSize: 18,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w600,
                 color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
                 letterSpacing: -0.2,
               ),
@@ -62,6 +60,7 @@ class AppEmptyState extends StatelessWidget {
               message,
               textAlign: TextAlign.center,
               style: TextStyle(
+                fontFamily: AppTypography.fontFamily,
                 fontSize: 13.5,
                 height: 1.45,
                 color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
@@ -82,7 +81,7 @@ class AppEmptyState extends StatelessWidget {
   }
 }
 
-/// AppLoadingWidget: Midnight Indigo glowing spinner with optional status message.
+/// AppLoadingWidget: Minimalist spinner with optional status message.
 class AppLoadingWidget extends StatelessWidget {
   final String? message;
 
@@ -91,17 +90,18 @@ class AppLoadingWidget extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final primaryAccent = isDark ? AppColors.darkPrimary : AppColors.primary;
 
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const SizedBox(
-            width: 38,
-            height: 38,
+          SizedBox(
+            width: 32,
+            height: 32,
             child: CircularProgressIndicator(
-              strokeWidth: 3.2,
-              valueColor: AlwaysStoppedAnimation<Color>(AppColors.primary),
+              strokeWidth: 2.5,
+              valueColor: AlwaysStoppedAnimation<Color>(primaryAccent),
             ),
           ),
           if (message != null) ...[
@@ -109,7 +109,8 @@ class AppLoadingWidget extends StatelessWidget {
             Text(
               message!,
               style: TextStyle(
-                fontSize: 13.5,
+                fontFamily: AppTypography.fontFamily,
+                fontSize: 13,
                 color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
               ),
             ),
@@ -142,19 +143,20 @@ class AppErrorWidget extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              width: 54,
-              height: 54,
+              width: 50,
+              height: 50,
               decoration: BoxDecoration(
-                color: AppColors.error.withValues(alpha: 0.15),
+                color: AppColors.error.withValues(alpha: 0.12),
                 shape: BoxShape.circle,
               ),
-              child: const Icon(Icons.error_outline_rounded, color: AppColors.error, size: 28),
+              child: const Icon(Icons.error_outline_rounded, color: AppColors.error, size: 24),
             ),
             const SizedBox(height: 14),
             Text(
               message,
               textAlign: TextAlign.center,
               style: TextStyle(
+                fontFamily: AppTypography.fontFamily,
                 fontSize: 14,
                 color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
               ),
@@ -175,7 +177,6 @@ class AppErrorWidget extends StatelessWidget {
   }
 }
 
-
 /// AppScheduleCardSkeleton: Shimmer skeleton placeholder for smooth loading state.
 class AppScheduleCardSkeleton extends StatelessWidget {
   const AppScheduleCardSkeleton({super.key});
@@ -185,13 +186,14 @@ class AppScheduleCardSkeleton extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 14),
-      padding: const EdgeInsets.all(18),
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: isDark ? AppColors.darkCard : Colors.white,
+        color: isDark ? AppColors.darkCard : AppColors.lightCard,
         borderRadius: BorderRadius.circular(Spacing.radiusLg),
         border: Border.all(
           color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+          width: 1,
         ),
       ),
       child: Column(
@@ -200,10 +202,10 @@ class AppScheduleCardSkeleton extends StatelessWidget {
           Row(
             children: [
               Container(
-                width: 44,
-                height: 44,
+                width: 40,
+                height: 40,
                 decoration: BoxDecoration(
-                  color: isDark ? AppColors.darkElevated : const Color(0xFFE2E8F0),
+                  color: isDark ? AppColors.darkElevated : AppColors.lightSecondaryBg,
                   borderRadius: BorderRadius.circular(Spacing.radiusMd),
                 ),
               ),
@@ -213,19 +215,19 @@ class AppScheduleCardSkeleton extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Container(
-                      width: 140,
-                      height: 16,
+                      width: 130,
+                      height: 15,
                       decoration: BoxDecoration(
-                        color: isDark ? AppColors.darkElevated : const Color(0xFFE2E8F0),
+                        color: isDark ? AppColors.darkElevated : AppColors.lightSecondaryBg,
                         borderRadius: BorderRadius.circular(4),
                       ),
                     ),
                     const SizedBox(height: 6),
                     Container(
-                      width: 90,
-                      height: 12,
+                      width: 80,
+                      height: 11,
                       decoration: BoxDecoration(
-                        color: isDark ? AppColors.darkElevated : const Color(0xFFE2E8F0),
+                        color: isDark ? AppColors.darkElevated : AppColors.lightSecondaryBg,
                         borderRadius: BorderRadius.circular(4),
                       ),
                     ),
@@ -233,29 +235,29 @@ class AppScheduleCardSkeleton extends StatelessWidget {
                 ),
               ),
               Container(
-                width: 42,
-                height: 24,
+                width: 40,
+                height: 22,
                 decoration: BoxDecoration(
-                  color: isDark ? AppColors.darkElevated : const Color(0xFFE2E8F0),
-                  borderRadius: BorderRadius.circular(12),
+                  color: isDark ? AppColors.darkElevated : AppColors.lightSecondaryBg,
+                  borderRadius: BorderRadius.circular(11),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
           Container(
             width: double.infinity,
             height: 1,
             color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           Row(
             children: [
               Container(
-                width: 120,
-                height: 14,
+                width: 110,
+                height: 13,
                 decoration: BoxDecoration(
-                  color: isDark ? AppColors.darkElevated : const Color(0xFFE2E8F0),
+                  color: isDark ? AppColors.darkElevated : AppColors.lightSecondaryBg,
                   borderRadius: BorderRadius.circular(4),
                 ),
               ),
@@ -264,11 +266,11 @@ class AppScheduleCardSkeleton extends StatelessWidget {
                 children: List.generate(
                   5,
                   (i) => Container(
-                    width: 24,
-                    height: 24,
+                    width: 22,
+                    height: 22,
                     margin: const EdgeInsets.only(left: 4),
                     decoration: BoxDecoration(
-                      color: isDark ? AppColors.darkElevated : const Color(0xFFE2E8F0),
+                      color: isDark ? AppColors.darkElevated : AppColors.lightSecondaryBg,
                       borderRadius: BorderRadius.circular(6),
                     ),
                   ),

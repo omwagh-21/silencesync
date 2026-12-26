@@ -120,7 +120,7 @@ object SoundManager {
 
     private fun ensureNotificationChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val name = "SilentSync Schedule"
+            val name = "QuiteTime Schedule"
             val descriptionText = "Displays active silence schedule state with quick restore"
             val importance = NotificationManager.IMPORTANCE_LOW
             val channel = NotificationChannel(CHANNEL_ID, name, importance).apply {
@@ -163,7 +163,7 @@ object SoundManager {
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_silent_mode)
-            .setContentTitle("SilentSync: $routineTitle Active")
+            .setContentTitle("QuiteTime: $routineTitle Active")
             .setContentText("Phone set to $modeLabel mode by schedule.")
             .setOngoing(true)
             .setContentIntent(contentPendingIntent)

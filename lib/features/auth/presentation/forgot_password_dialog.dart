@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_typography.dart';
+import '../../../core/theme/spacing.dart';
 import '../data/auth_repository.dart';
 
 class ForgotPasswordDialog extends StatefulWidget {
@@ -45,7 +47,7 @@ class _ForgotPasswordDialogState extends State<ForgotPasswordDialog> {
       setState(() {
         _isLoading = false;
         _isSuccess = true;
-        _message = 'Reset link dispatched! Please check your email inbox to reset your password.';
+        _message = 'Reset link dispatched. Please check your email inbox to reset your password.';
       });
     } catch (e) {
       if (!mounted) return;
@@ -59,14 +61,23 @@ class _ForgotPasswordDialogState extends State<ForgotPasswordDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final primaryAccent = isDark ? AppColors.darkPrimary : AppColors.primary;
+    final textPrimary = isDark ? AppColors.darkTextPrimary : AppColors.textPrimary;
+    final textSecondary = isDark ? AppColors.darkTextSecondary : AppColors.textSecondary;
+    final textMuted = isDark ? AppColors.darkTextMuted : AppColors.mutedText;
+    final inputFill = isDark ? AppColors.darkInputFill : AppColors.lightInputFill;
+    final borderColor = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+
     return Dialog(
-      backgroundColor: AppColors.darkCard,
+      backgroundColor: isDark ? AppColors.darkCard : AppColors.lightCard,
+      surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(24),
-        side: const BorderSide(color: AppColors.darkBorder, width: 1.2),
+        borderRadius: BorderRadius.circular(Spacing.radiusXl),
+        side: BorderSide(color: borderColor, width: 1),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(Spacing.lg),
         child: Form(
           key: _formKey,
           child: Column(
@@ -76,66 +87,91 @@ class _ForgotPasswordDialogState extends State<ForgotPasswordDialog> {
               Row(
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(10),
+                    width: 40,
+                    height: 40,
                     decoration: BoxDecoration(
-                      color: AppColors.primary.withValues(alpha: 0.15),
-                      shape: BoxShape.circle,
+                      color: primaryAccent.withValues(alpha: isDark ? 0.16 : 0.10),
+                      borderRadius: BorderRadius.circular(Spacing.radiusSm),
                     ),
-                    child: const Icon(
+                    child: Icon(
                       Icons.lock_reset_rounded,
-                      color: AppColors.primaryLight,
-                      size: 24,
+                      color: primaryAccent,
+                      size: 20,
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  const Expanded(
+                  const SizedBox(width: Spacing.sm + 4),
+                  Expanded(
                     child: Text(
                       'Reset Password',
                       style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 19,
-                        fontWeight: FontWeight.w700,
+                        fontFamily: AppTypography.fontFamily,
+                        color: textPrimary,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: -0.2,
                       ),
                     ),
                   ),
                   IconButton(
                     onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close_rounded, color: AppColors.darkTextMuted),
+                    icon: Icon(Icons.close_rounded, color: textMuted, size: 20),
+                    splashRadius: 20,
                   ),
                 ],
               ),
-              const SizedBox(height: 14),
-              const Text(
-                'Enter your registered account email and we will send you a secure link to reset your password.',
+              const SizedBox(height: Spacing.sm + 4),
+              Text(
+                'Enter your registered email address and we will send you a secure link to reset your account password.',
                 style: TextStyle(
-                  color: AppColors.darkTextSecondary,
+                  fontFamily: AppTypography.fontFamily,
+                  color: textSecondary,
                   fontSize: 13,
                   height: 1.4,
                 ),
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: Spacing.md),
               TextFormField(
                 controller: _emailController,
                 keyboardType: TextInputType.emailAddress,
-                style: const TextStyle(color: Colors.white, fontSize: 14.5),
+                style: TextStyle(
+                  fontFamily: AppTypography.fontFamily,
+                  color: textPrimary,
+                  fontSize: 14,
+                ),
                 decoration: InputDecoration(
                   hintText: 'name@example.com',
-                  hintStyle: const TextStyle(color: AppColors.darkTextMuted),
-                  prefixIcon: const Icon(Icons.email_outlined, color: AppColors.darkTextSecondary, size: 20),
+                  hintStyle: TextStyle(
+                    fontFamily: AppTypography.fontFamily,
+                    color: textMuted,
+                    fontSize: 14,
+                  ),
+                  prefixIcon: Icon(
+                    Icons.mail_outline_rounded,
+                    color: textSecondary,
+                    size: 19,
+                  ),
                   filled: true,
-                  fillColor: AppColors.darkInputFill,
+                  fillColor: inputFill,
                   contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                   border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide: const BorderSide(color: AppColors.darkBorder),
+                    borderRadius: BorderRadius.circular(Spacing.radiusMd),
+                    borderSide: BorderSide(color: borderColor),
                   ),
                   enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide: const BorderSide(color: AppColors.darkBorder),
+                    borderRadius: BorderRadius.circular(Spacing.radiusMd),
+                    borderSide: BorderSide(color: borderColor),
                   ),
                   focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide: const BorderSide(color: AppColors.primaryLight, width: 1.8),
+                    borderRadius: BorderRadius.circular(Spacing.radiusMd),
+                    borderSide: BorderSide(color: primaryAccent, width: 1.5),
+                  ),
+                  errorBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(Spacing.radiusMd),
+                    borderSide: const BorderSide(color: AppColors.error),
+                  ),
+                  focusedErrorBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(Spacing.radiusMd),
+                    borderSide: const BorderSide(color: AppColors.error, width: 1.5),
                   ),
                 ),
                 validator: (val) {
@@ -145,31 +181,36 @@ class _ForgotPasswordDialogState extends State<ForgotPasswordDialog> {
                 },
               ),
               if (_message != null) ...[
-                const SizedBox(height: 14),
+                const SizedBox(height: Spacing.sm + 4),
                 Container(
-                  padding: const EdgeInsets.all(12),
+                  padding: const EdgeInsets.all(Spacing.sm + 4),
                   decoration: BoxDecoration(
                     color: _isSuccess
-                        ? AppColors.accentGreen.withValues(alpha: 0.12)
-                        : AppColors.errorRed.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(12),
+                        ? AppColors.success.withValues(alpha: isDark ? 0.16 : 0.10)
+                        : AppColors.error.withValues(alpha: isDark ? 0.16 : 0.10),
+                    borderRadius: BorderRadius.circular(Spacing.radiusSm),
                     border: Border.all(
-                      color: _isSuccess ? AppColors.accentGreen : AppColors.errorRed,
+                      color: _isSuccess
+                          ? AppColors.success.withValues(alpha: 0.4)
+                          : AppColors.error.withValues(alpha: 0.4),
                     ),
                   ),
                   child: Row(
                     children: [
                       Icon(
                         _isSuccess ? Icons.check_circle_rounded : Icons.error_outline_rounded,
-                        color: _isSuccess ? AppColors.accentGreen : AppColors.errorRed,
-                        size: 20,
+                        color: _isSuccess ? AppColors.success : AppColors.error,
+                        size: 18,
                       ),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: Spacing.sm + 2),
                       Expanded(
                         child: Text(
                           _message!,
                           style: TextStyle(
-                            color: _isSuccess ? const Color(0xFFA7F3D0) : const Color(0xFFFECDD3),
+                            fontFamily: AppTypography.fontFamily,
+                            color: _isSuccess
+                                ? (isDark ? const Color(0xFFA7E8D0) : const Color(0xFF166534))
+                                : (isDark ? const Color(0xFFFCA5A5) : const Color(0xFF991B1B)),
                             fontSize: 12.5,
                             fontWeight: FontWeight.w500,
                           ),
@@ -179,27 +220,31 @@ class _ForgotPasswordDialogState extends State<ForgotPasswordDialog> {
                   ),
                 ),
               ],
-              const SizedBox(height: 20),
+              const SizedBox(height: Spacing.lg),
               SizedBox(
                 width: double.infinity,
-                height: 50,
+                height: 48,
                 child: FilledButton(
                   style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.primary,
+                    backgroundColor: primaryAccent,
                     foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                    elevation: 3,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Spacing.radiusMd)),
+                    elevation: 0,
                   ),
                   onPressed: _isLoading ? null : _submit,
                   child: _isLoading
                       ? const SizedBox(
-                          width: 22,
-                          height: 22,
+                          width: 20,
+                          height: 20,
                           child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
                         )
-                      : const Text(
+                      : Text(
                           'Send Reset Link',
-                          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                          style: TextStyle(
+                            fontFamily: AppTypography.fontFamily,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 14.5,
+                          ),
                         ),
                 ),
               ),

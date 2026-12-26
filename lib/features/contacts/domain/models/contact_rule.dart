@@ -1,3 +1,4 @@
+import '../../../../custom_config.dart';
 import '../../../time_rules/domain/models/time_schedule.dart';
 
 class ContactRule {
@@ -39,15 +40,7 @@ class ContactRule {
 
   String get formattedTimeRange {
     if (isAllDay) return 'All Day';
-    final sHour = startHour % 12 == 0 ? 12 : startHour % 12;
-    final sMin = startMinute.toString().padLeft(2, '0');
-    final sPeriod = startHour >= 12 ? 'PM' : 'AM';
-
-    final eHour = endHour % 12 == 0 ? 12 : endHour % 12;
-    final eMin = endMinute.toString().padLeft(2, '0');
-    final ePeriod = endHour >= 12 ? 'PM' : 'AM';
-
-    return '$sHour:$sMin $sPeriod – $eHour:$eMin $ePeriod';
+    return CustomConfig.formatTimeRange(startHour, startMinute, endHour, endMinute);
   }
 
   String get formattedDays {

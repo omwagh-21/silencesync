@@ -2,16 +2,16 @@ import 'dart:io';
 import 'package:image/image.dart' as img;
 
 void main() {
-  final logoFile = File('assets/images/silencesync_logo.png');
+  final logoFile = File('assets/images/silencesync_heritage_refresh.png');
   if (!logoFile.existsSync()) {
-    print('Error: assets/images/silencesync_logo.png not found!');
+    print('Error: assets/images/silencesync_heritage_refresh.png not found!');
     return;
   }
 
   final bytes = logoFile.readAsBytesSync();
   final src = img.decodePng(bytes);
   if (src == null) {
-    print('Error: Could not decode silencesync_logo.png!');
+    print('Error: Could not decode silencesync_heritage_refresh.png!');
     return;
   }
 
@@ -35,7 +35,7 @@ void main() {
     'mipmap-xxxhdpi': 432,
   };
 
-  final bgHex = img.ColorUint8.rgba(2, 12, 48, 255); // #020C30
+  final bgHex = img.ColorUint8.rgba(7, 30, 58, 255); // #071E3A
 
   // 1. Generate legacy icons (full composite with background so it always renders crisp)
   for (final entry in iconSizes.entries) {

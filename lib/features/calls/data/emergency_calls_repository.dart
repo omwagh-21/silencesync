@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/services/activity_service.dart';
 import '../../../core/services/sound_scheduler_service.dart';
+import '../../../custom_config.dart';
 import '../../rules/data/rule_engine_service.dart';
 import '../../time_rules/domain/models/time_schedule.dart';
 
@@ -167,6 +168,64 @@ class VipContact {
   }
 }
 
+class MutedContact {
+  final String id;
+  final String name;
+  final String phoneNumber;
+  final bool isEnabled;
+  final DateTime addedAt;
+
+  const MutedContact({
+    required this.id,
+    required this.name,
+    required this.phoneNumber,
+    this.isEnabled = true,
+    required this.addedAt,
+  });
+
+  String get initials {
+    final parts = name.trim().split(RegExp(r'\s+'));
+    if (parts.length >= 2 && parts[0].isNotEmpty && parts[1].isNotEmpty) {
+      return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
+    }
+    return name.isNotEmpty ? name[0].toUpperCase() : 'M';
+  }
+
+  MutedContact copyWith({
+    String? id,
+    String? name,
+    String? phoneNumber,
+    bool? isEnabled,
+    DateTime? addedAt,
+  }) {
+    return MutedContact(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      phoneNumber: phoneNumber ?? this.phoneNumber,
+      isEnabled: isEnabled ?? this.isEnabled,
+      addedAt: addedAt ?? this.addedAt,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'phoneNumber': phoneNumber,
+        'isEnabled': isEnabled,
+        'addedAt': addedAt.toIso8601String(),
+      };
+
+  factory MutedContact.fromJson(Map<String, dynamic> json) => MutedContact(
+        id: json['id'] as String? ?? 'muted_${DateTime.now().millisecondsSinceEpoch}',
+        name: json['name'] as String? ?? 'Contact',
+        phoneNumber: json['phoneNumber'] as String? ?? '',
+        isEnabled: json['isEnabled'] as bool? ?? true,
+        addedAt: json['addedAt'] != null
+            ? DateTime.parse(json['addedAt'] as String)
+            : DateTime.now(),
+      );
+}
+
 class CallRecord {
   final String normalizedNumber;
   final DateTime timestamp;
@@ -307,6 +366,11 @@ class EmergencyCallsRepository extends ChangeNotifier {
   static const String _prefsFlipModeKey = 'silencesync_flip_silence_mode';
   static const String _prefsFlipVibrateKey = 'silencesync_flip_vibrate_feedback';
 
+  // Muted Contacts Safeguard (Always-Silent Calls & Messages)
+  static const String _prefsMutedContactsKey = 'silencesync_muted_contacts';
+  static const String _prefsMutedContactsEnabledKey = 'silencesync_muted_contacts_enabled';
+  static const String _prefsMutedContactsMuteSmsKey = 'silencesync_muted_contacts_mute_sms';
+
   static final EmergencyCallsRepository _instance = EmergencyCallsRepository._internal();
   factory EmergencyCallsRepository() => _instance;
   EmergencyCallsRepository._internal();
@@ -332,6 +396,11 @@ class EmergencyCallsRepository extends ChangeNotifier {
   bool _flipVibrateFeedback = true;
   bool _isCurrentlyFlipped = false;
 
+  // Muted Contacts (Always-Silent Calls & Messages)
+  List<MutedContact> _mutedContacts = [];
+  bool _mutedContactsEnabled = true;
+  bool _muteMessagesFromMutedContacts = true;
+
   final List<CallRecord> _recentCalls = [];
   final List<CallHistoryEntry> _callHistory = [];
   final List<MissedCallAlert> _missedSilentAlerts = [];
@@ -352,6 +421,10 @@ class EmergencyCallsRepository extends ChangeNotifier {
   SilenceMode get flipSilenceMode => _flipSilenceMode;
   bool get flipVibrateFeedback => _flipVibrateFeedback;
   bool get isCurrentlyFlipped => _isCurrentlyFlipped;
+
+  List<MutedContact> get mutedContacts => List.unmodifiable(_mutedContacts);
+  bool get mutedContactsEnabled => _mutedContactsEnabled;
+  bool get muteMessagesFromMutedContacts => _muteMessagesFromMutedContacts;
 
   List<CallRecord> get recentCalls => List.unmodifiable(_recentCalls);
   List<CallHistoryEntry> get callHistory => List.unmodifiable(_callHistory);
@@ -379,6 +452,17 @@ class EmergencyCallsRepository extends ChangeNotifier {
       final flipModeStr = prefs.getString(_prefsFlipModeKey) ?? 'silent';
       _flipSilenceMode = SilenceMode.fromCode(flipModeStr);
       _flipVibrateFeedback = prefs.getBool(_prefsFlipVibrateKey) ?? true;
+
+      _mutedContactsEnabled = prefs.getBool(_prefsMutedContactsEnabledKey) ?? true;
+      _muteMessagesFromMutedContacts = prefs.getBool(_prefsMutedContactsMuteSmsKey) ?? true;
+
+      final mutedJson = prefs.getString(_prefsMutedContactsKey);
+      if (mutedJson != null && mutedJson.isNotEmpty) {
+        final List<dynamic> list = jsonDecode(mutedJson);
+        _mutedContacts = list.map((e) => MutedContact.fromJson(e as Map<String, dynamic>)).toList();
+      } else {
+        _mutedContacts = [];
+      }
 
       // Wire flip listener from native sensors
       _soundService.onFlipStateChanged = (isFlipped) {
@@ -554,6 +638,18 @@ class EmergencyCallsRepository extends ChangeNotifier {
 
     final effectiveCallerName = callerName ?? (findMatchingVip(incomingNumber)?.name ?? incomingNumber);
 
+    // 0. Check Muted Contacts Safeguard (ALWAYS silent whether routine or silent mode is ON or OFF)
+    final mutedContact = findMatchingMutedContact(incomingNumber);
+    if (mutedContact != null) {
+      await _activityService.logActivity(
+        title: 'Muted Call Silenced: ${mutedContact.name}',
+        subtitle: 'Call from muted contact silenced automatically.',
+        type: ActivityType.call,
+        statusLabel: 'SILENCED',
+      );
+      return 'MUTED_CONTACT_SILENCED';
+    }
+
     // 1. Check VIP Contact Bypass (and Priority Calling)
     final vip = findMatchingVip(incomingNumber);
     if (vip != null) {
@@ -565,8 +661,14 @@ class EmergencyCallsRepository extends ChangeNotifier {
       );
 
       await _activityService.logActivity(
-        title: 'VIP Call Bypass: ${vip.name}',
-        subtitle: 'VIP caller detected. Quiet mode bypassed (${vip.behavior.label}).',
+        title: CustomConfig.formatMessage(
+          CustomConfig.notifVipBypassTitle,
+          {'name': vip.name},
+        ),
+        subtitle: CustomConfig.formatMessage(
+          CustomConfig.notifVipBypassBody,
+          {'behavior': vip.behavior.label},
+        ),
         type: ActivityType.call,
         statusLabel: 'VIP BYPASS',
       );
@@ -616,8 +718,17 @@ class EmergencyCallsRepository extends ChangeNotifier {
         );
 
         await _activityService.logActivity(
-          title: 'Repeat Call Override ($totalCalls calls)',
-          subtitle: 'Number called $totalCalls times within $_repeatWindowMinutes min window. Emergency ringer activated.',
+          title: CustomConfig.formatMessage(
+            CustomConfig.notifRepeatCallTitle,
+            {'count': totalCalls.toString()},
+          ),
+          subtitle: CustomConfig.formatMessage(
+            CustomConfig.notifRepeatCallBody,
+            {
+              'count': totalCalls.toString(),
+              'minutes': _repeatWindowMinutes.toString(),
+            },
+          ),
           type: ActivityType.call,
           statusLabel: 'REPEAT OVERRIDE',
         );
@@ -835,6 +946,93 @@ class EmergencyCallsRepository extends ChangeNotifier {
       await prefs.setString(_prefsMissedSilentKey, jsonStr);
     } catch (e) {
       debugPrint('Error saving missed silent alerts: $e');
+    }
+  }
+
+  // ── Muted Contacts Safeguard API ──
+
+  Future<void> setMutedContactsEnabled(bool enabled) async {
+    _mutedContactsEnabled = enabled;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_prefsMutedContactsEnabledKey, enabled);
+  }
+
+  Future<void> setMuteMessagesFromMutedContacts(bool enabled) async {
+    _muteMessagesFromMutedContacts = enabled;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_prefsMutedContactsMuteSmsKey, enabled);
+  }
+
+  Future<void> addMutedContact({required String name, required String phoneNumber}) async {
+    final cleanPhone = phoneNumber.trim();
+    if (cleanPhone.isEmpty) return;
+
+    final newContact = MutedContact(
+      id: 'muted_${DateTime.now().millisecondsSinceEpoch}',
+      name: name.trim().isEmpty ? cleanPhone : name.trim(),
+      phoneNumber: cleanPhone,
+      isEnabled: true,
+      addedAt: DateTime.now(),
+    );
+
+    _mutedContacts.insert(0, newContact);
+    notifyListeners();
+    await _persistMutedContacts();
+
+    await _activityService.logActivity(
+      title: 'Muted Contact Added: ${newContact.name}',
+      subtitle: 'Calls and alerts from this contact will always be silenced.',
+      type: ActivityType.call,
+      statusLabel: 'MUTED',
+    );
+  }
+
+  Future<void> toggleMutedContact(String id, bool enabled) async {
+    final index = _mutedContacts.indexWhere((c) => c.id == id);
+    if (index != -1) {
+      final updated = _mutedContacts[index].copyWith(isEnabled: enabled);
+      _mutedContacts[index] = updated;
+      notifyListeners();
+      await _persistMutedContacts();
+    }
+  }
+
+  Future<void> deleteMutedContact(String id) async {
+    _mutedContacts.removeWhere((c) => c.id == id);
+    notifyListeners();
+    await _persistMutedContacts();
+  }
+
+  MutedContact? findMatchingMutedContact(String incomingNumber) {
+    if (!_mutedContactsEnabled) return null;
+    final normalizedIncoming = normalizeNumber(incomingNumber);
+    if (normalizedIncoming.isEmpty) return null;
+
+    for (final contact in _mutedContacts) {
+      if (!contact.isEnabled) continue;
+      final normalized = normalizeNumber(contact.phoneNumber);
+      if (normalized.isEmpty) continue;
+
+      if (normalizedIncoming == normalized ||
+          (normalizedIncoming.length >= 7 && normalized.endsWith(normalizedIncoming)) ||
+          (normalized.length >= 7 && normalizedIncoming.endsWith(normalized))) {
+        return contact;
+      }
+    }
+    return null;
+  }
+
+  Future<void> _persistMutedContacts() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final jsonStr = jsonEncode(_mutedContacts.map((c) => c.toJson()).toList());
+      await prefs.setString(_prefsMutedContactsKey, jsonStr);
+      await prefs.setBool(_prefsMutedContactsEnabledKey, _mutedContactsEnabled);
+      await prefs.setBool(_prefsMutedContactsMuteSmsKey, _muteMessagesFromMutedContacts);
+    } catch (e) {
+      debugPrint('Error saving muted contacts: $e');
     }
   }
 }

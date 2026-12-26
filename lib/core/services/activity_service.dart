@@ -69,15 +69,15 @@ class ActivityItem {
   Color get color {
     switch (type) {
       case ActivityType.sound:
-        return const Color(0xFF4F46E5);
+        return const Color(0xFF2563EB);
       case ActivityType.schedule:
-        return const Color(0xFF6366F1);
+        return const Color(0xFF2563EB);
       case ActivityType.location:
-        return const Color(0xFF10B981);
+        return const Color(0xFF16A34A);
       case ActivityType.meeting:
-        return const Color(0xFF7C3AED);
+        return const Color(0xFF64748B);
       case ActivityType.call:
-        return const Color(0xFFEF4444);
+        return const Color(0xFFDC2626);
     }
   }
 }

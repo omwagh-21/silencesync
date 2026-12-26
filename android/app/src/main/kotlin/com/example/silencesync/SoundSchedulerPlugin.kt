@@ -37,6 +37,7 @@ class SoundSchedulerPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Act
         const val PHONE_PERMISSION_REQ_CODE = 2003
         const val CONTACTS_PERMISSION_REQ_CODE = 2004
         const val CONTACT_PICKER_REQ_CODE = 2005
+        const val SMS_PERMISSION_REQ_CODE = 2006
 
         private var activeChannel: MethodChannel? = null
 
@@ -147,9 +148,15 @@ class SoundSchedulerPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Act
             return true
         } else if (requestCode == PHONE_PERMISSION_REQ_CODE) {
             val ctx = context
-            val granted = if (ctx != null) ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED else false
-            val resultGranted = granted || (grantResults.isNotEmpty() && grantResults.any { it == PackageManager.PERMISSION_GRANTED })
-            pendingPermissionResult?.success(resultGranted)
+            val stateGranted = if (ctx != null) ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED else false
+            val logGranted = if (ctx != null) ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED else false
+            pendingPermissionResult?.success(stateGranted && logGranted)
+            pendingPermissionResult = null
+            return true
+        } else if (requestCode == SMS_PERMISSION_REQ_CODE) {
+            val ctx = context
+            val smsGranted = if (ctx != null) ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED else false
+            pendingPermissionResult?.success(smsGranted)
             pendingPermissionResult = null
             return true
         } else if (requestCode == CONTACTS_PERMISSION_REQ_CODE) {
@@ -823,7 +830,8 @@ class SoundSchedulerPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Act
                     ctx,
                     Manifest.permission.READ_CALL_LOG
                 ) == PackageManager.PERMISSION_GRANTED
-                result.success(stateGranted || logGranted)
+                // Both are required on Android 9+ so EXTRA_INCOMING_NUMBER is delivered.
+                result.success(stateGranted && logGranted)
             }
 
             "requestPhoneStatePermission" -> {
@@ -833,7 +841,11 @@ class SoundSchedulerPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Act
                         act,
                         Manifest.permission.READ_PHONE_STATE
                     ) == PackageManager.PERMISSION_GRANTED
-                    if (stateGranted) {
+                    val logGranted = ContextCompat.checkSelfPermission(
+                        act,
+                        Manifest.permission.READ_CALL_LOG
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (stateGranted && logGranted) {
                         result.success(true)
                         return
                     }
@@ -857,6 +869,36 @@ class SoundSchedulerPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Act
                     } catch (e: Exception) {
                         result.error("INTENT_ERROR", e.message, null)
                     }
+                }
+            }
+
+            "isSmsPermissionGranted" -> {
+                val granted = ContextCompat.checkSelfPermission(
+                    ctx,
+                    Manifest.permission.RECEIVE_SMS
+                ) == PackageManager.PERMISSION_GRANTED
+                result.success(granted)
+            }
+
+            "requestSmsPermission" -> {
+                val act = activity
+                if (act != null) {
+                    val granted = ContextCompat.checkSelfPermission(
+                        act,
+                        Manifest.permission.RECEIVE_SMS
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (granted) {
+                        result.success(true)
+                        return
+                    }
+                    pendingPermissionResult = result
+                    ActivityCompat.requestPermissions(
+                        act,
+                        arrayOf(Manifest.permission.RECEIVE_SMS),
+                        SMS_PERMISSION_REQ_CODE
+                    )
+                } else {
+                    result.success(false)
                 }
             }
 

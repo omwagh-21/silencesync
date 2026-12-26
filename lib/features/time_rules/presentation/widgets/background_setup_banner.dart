@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_typography.dart';
 import '../../../../core/theme/spacing.dart';
 import '../../data/schedule_repository.dart';
 
@@ -19,33 +20,33 @@ class BackgroundSetupBanner extends StatelessWidget {
 
     if (isFullyReady) {
       return Container(
-        margin: const EdgeInsets.only(bottom: 20),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        margin: const EdgeInsets.only(bottom: 16),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         decoration: BoxDecoration(
-          color: isDark ? AppColors.darkCard : const Color(0xFFF0FDF4),
+          color: isDark ? AppColors.darkCard : AppColors.lightCard,
           borderRadius: BorderRadius.circular(Spacing.radiusLg),
           border: Border.all(
-            color: isDark ? AppColors.success.withValues(alpha: 0.35) : const Color(0xFFBBF7D0),
-            width: 1.2,
+            color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+            width: 1,
           ),
           boxShadow: [
             BoxShadow(
-              color: isDark ? const Color(0x22000000) : const Color(0x0A0B1020),
-              blurRadius: 10,
-              offset: const Offset(0, 3),
+              color: isDark ? const Color(0x22000000) : const Color(0x06182230),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
             ),
           ],
         ),
         child: Row(
           children: [
             Container(
-              width: 38,
-              height: 38,
+              width: 36,
+              height: 36,
               decoration: BoxDecoration(
-                color: AppColors.success.withValues(alpha: isDark ? 0.20 : 0.14),
+                color: AppColors.success.withValues(alpha: isDark ? 0.18 : 0.10),
                 shape: BoxShape.circle,
               ),
-              child: const Icon(Icons.shield_rounded, color: AppColors.success, size: 20),
+              child: const Icon(Icons.shield_rounded, color: AppColors.success, size: 18),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -55,17 +56,19 @@ class BackgroundSetupBanner extends StatelessWidget {
                   Text(
                     'Background Protection Active',
                     style: TextStyle(
-                      color: isDark ? AppColors.darkTextPrimary : const Color(0xFF14532D),
+                      fontFamily: AppTypography.fontFamily,
+                      color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
                       fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w600,
                       letterSpacing: -0.1,
                     ),
                   ),
                   const SizedBox(height: 1),
                   Text(
-                    'Routines trigger reliably even when screen is locked.',
+                    'Routines trigger reliably when screen is locked.',
                     style: TextStyle(
-                      color: isDark ? AppColors.darkTextSecondary : const Color(0xFF166534),
+                      fontFamily: AppTypography.fontFamily,
+                      color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
                       fontSize: 11.5,
                     ),
                   ),
@@ -73,18 +76,19 @@ class BackgroundSetupBanner extends StatelessWidget {
               ),
             ),
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
               decoration: BoxDecoration(
-                color: AppColors.success.withValues(alpha: isDark ? 0.20 : 0.15),
-                borderRadius: BorderRadius.circular(8),
+                color: AppColors.success.withValues(alpha: isDark ? 0.18 : 0.10),
+                borderRadius: BorderRadius.circular(Spacing.radiusSm),
               ),
               child: const Text(
                 'ACTIVE',
                 style: TextStyle(
+                  fontFamily: AppTypography.fontFamily,
                   color: AppColors.success,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w600,
                   fontSize: 10,
-                  letterSpacing: 0.6,
+                  letterSpacing: 0.5,
                 ),
               ),
             ),
@@ -95,20 +99,20 @@ class BackgroundSetupBanner extends StatelessWidget {
 
     // When background permissions are missing
     return Container(
-      margin: const EdgeInsets.only(bottom: 20),
-      padding: const EdgeInsets.all(18),
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1F1710) : const Color(0xFFFFF7ED),
+        color: isDark ? AppColors.darkCard : AppColors.lightCard,
         borderRadius: BorderRadius.circular(Spacing.radiusLg),
         border: Border.all(
-          color: isDark ? const Color(0xFF78350F) : const Color(0xFFFED7AA),
-          width: 1.2,
+          color: AppColors.warning.withValues(alpha: 0.4),
+          width: 1,
         ),
         boxShadow: [
           BoxShadow(
-            color: isDark ? const Color(0x33000000) : const Color(0x0A0B1020),
-            blurRadius: 14,
-            offset: const Offset(0, 4),
+            color: isDark ? const Color(0x22000000) : const Color(0x06182230),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
           ),
         ],
       ),
@@ -119,15 +123,16 @@ class BackgroundSetupBanner extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
-                padding: const EdgeInsets.all(9),
+                width: 38,
+                height: 38,
                 decoration: BoxDecoration(
-                  color: AppColors.warning.withValues(alpha: isDark ? 0.22 : 0.15),
+                  color: AppColors.warning.withValues(alpha: isDark ? 0.20 : 0.12),
                   shape: BoxShape.circle,
                 ),
                 child: const Icon(
                   Icons.battery_alert_rounded,
                   color: AppColors.warning,
-                  size: 22,
+                  size: 20,
                 ),
               ),
               const SizedBox(width: 12),
@@ -141,39 +146,42 @@ class BackgroundSetupBanner extends StatelessWidget {
                           child: Text(
                             'Enable Background Protection',
                             style: TextStyle(
-                              color: isDark ? const Color(0xFFFDE68A) : const Color(0xFF92400E),
-                              fontWeight: FontWeight.w700,
-                              fontSize: 15,
+                              fontFamily: AppTypography.fontFamily,
+                              color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 14.5,
                               letterSpacing: -0.2,
                             ),
                           ),
                         ),
                         const SizedBox(width: 8),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                           decoration: BoxDecoration(
-                            color: AppColors.warning,
-                            borderRadius: BorderRadius.circular(8),
+                            color: AppColors.warning.withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(Spacing.radiusSm),
                           ),
                           child: Text(
                             '${status.missingPermissionsCount} NEEDED',
                             style: const TextStyle(
-                              color: Colors.white,
+                              fontFamily: AppTypography.fontFamily,
+                              color: AppColors.warning,
                               fontSize: 9.5,
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w600,
                               letterSpacing: 0.5,
                             ),
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 3),
                     Text(
-                      'To guarantee silence routines trigger on mobile even when your screen is locked or SilenceSync is closed, configure:',
+                      'To guarantee schedules trigger while phone is locked, configure:',
                       style: TextStyle(
-                        color: isDark ? const Color(0xFFD1D5DB) : const Color(0xFF78350F),
+                        fontFamily: AppTypography.fontFamily,
+                        color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
                         fontSize: 12,
-                        height: 1.4,
+                        height: 1.35,
                       ),
                     ),
                   ],
@@ -181,70 +189,70 @@ class BackgroundSetupBanner extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           Wrap(
-            spacing: 8,
-            runSpacing: 8,
+            spacing: 6,
+            runSpacing: 6,
             children: [
               if (!status.hasDndAccess)
                 FilledButton.tonalIcon(
                   style: FilledButton.styleFrom(
-                    backgroundColor: isDark ? const Color(0xFF2E2419) : const Color(0xFFFFEDD5),
-                    foregroundColor: isDark ? const Color(0xFFFDE68A) : const Color(0xFF9A3412),
+                    backgroundColor: AppColors.warning.withValues(alpha: 0.12),
+                    foregroundColor: AppColors.warning,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Spacing.radiusSm)),
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
                   ),
                   onPressed: () => repository.requestDndAccess(),
-                  icon: const Icon(Icons.do_not_disturb_on_rounded, size: 16),
-                  label: const Text('1. DND Access', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                  icon: const Icon(Icons.do_not_disturb_on_rounded, size: 15),
+                  label: const Text('1. DND Access', style: TextStyle(fontFamily: AppTypography.fontFamily, fontSize: 11.5, fontWeight: FontWeight.w600)),
                 ),
               if (!status.isBatteryOptimizationIgnored)
                 FilledButton.tonalIcon(
                   style: FilledButton.styleFrom(
-                    backgroundColor: isDark ? const Color(0xFF2E2419) : const Color(0xFFFFEDD5),
-                    foregroundColor: isDark ? const Color(0xFFFDE68A) : const Color(0xFF9A3412),
+                    backgroundColor: AppColors.warning.withValues(alpha: 0.12),
+                    foregroundColor: AppColors.warning,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Spacing.radiusSm)),
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
                   ),
                   onPressed: () => repository.requestIgnoreBatteryOptimizations(),
-                  icon: const Icon(Icons.battery_charging_full_rounded, size: 16),
-                  label: const Text('2. Unrestrict Battery', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                  icon: const Icon(Icons.battery_charging_full_rounded, size: 15),
+                  label: const Text('2. Unrestrict Battery', style: TextStyle(fontFamily: AppTypography.fontFamily, fontSize: 11.5, fontWeight: FontWeight.w600)),
                 ),
               if (!status.canScheduleExactAlarms)
                 FilledButton.tonalIcon(
                   style: FilledButton.styleFrom(
-                    backgroundColor: isDark ? const Color(0xFF2E2419) : const Color(0xFFFFEDD5),
-                    foregroundColor: isDark ? const Color(0xFFFDE68A) : const Color(0xFF9A3412),
+                    backgroundColor: AppColors.warning.withValues(alpha: 0.12),
+                    foregroundColor: AppColors.warning,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Spacing.radiusSm)),
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
                   ),
                   onPressed: () => repository.requestExactAlarmPermission(),
-                  icon: const Icon(Icons.alarm_rounded, size: 16),
-                  label: const Text('3. Exact Alarms', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                  icon: const Icon(Icons.alarm_rounded, size: 15),
+                  label: const Text('3. Exact Alarms', style: TextStyle(fontFamily: AppTypography.fontFamily, fontSize: 11.5, fontWeight: FontWeight.w600)),
                 ),
               if (!status.hasNotificationPermission)
                 FilledButton.tonalIcon(
                   style: FilledButton.styleFrom(
-                    backgroundColor: isDark ? const Color(0xFF2E2419) : const Color(0xFFFFEDD5),
-                    foregroundColor: isDark ? const Color(0xFFFDE68A) : const Color(0xFF9A3412),
+                    backgroundColor: AppColors.warning.withValues(alpha: 0.12),
+                    foregroundColor: AppColors.warning,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Spacing.radiusSm)),
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
                   ),
                   onPressed: () => repository.requestNotificationPermission(),
-                  icon: const Icon(Icons.notifications_active_rounded, size: 16),
-                  label: const Text('4. Notifications', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                  icon: const Icon(Icons.notifications_active_rounded, size: 15),
+                  label: const Text('4. Notifications', style: TextStyle(fontFamily: AppTypography.fontFamily, fontSize: 11.5, fontWeight: FontWeight.w600)),
                 ),
               if (!status.hasLocationPermission)
                 FilledButton.tonalIcon(
                   style: FilledButton.styleFrom(
-                    backgroundColor: isDark ? const Color(0xFF1E2842) : const Color(0xFFEEF2FF),
-                    foregroundColor: AppColors.primaryLight,
+                    backgroundColor: (isDark ? AppColors.darkPrimary : AppColors.primary).withValues(alpha: 0.12),
+                    foregroundColor: isDark ? AppColors.darkPrimary : AppColors.primary,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Spacing.radiusSm)),
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
                   ),
                   onPressed: () => repository.requestLocationPermission(),
-                  icon: const Icon(Icons.location_on_rounded, size: 16),
-                  label: const Text('5. Location Access', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                  icon: const Icon(Icons.location_on_rounded, size: 15),
+                  label: const Text('5. Location Access', style: TextStyle(fontFamily: AppTypography.fontFamily, fontSize: 11.5, fontWeight: FontWeight.w600)),
                 ),
             ],
           ),

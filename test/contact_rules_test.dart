@@ -48,9 +48,10 @@ void main() {
       expect(timedRule.isCurrentlyActive(DateTime(2026, 10, 14, 18, 0)), isFalse);
     });
 
-    test('ContactRulesRepository adds, matches, and removes rules', () async {
+    test('ContactRulesRepository starts empty and adds, matches, and removes rules', () async {
       final repo = ContactRulesRepository();
       await repo.initialize();
+      expect(repo.rules, isEmpty);
 
       final newRule = ContactRule(
         id: 'c_boss',

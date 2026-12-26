@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../../custom_config.dart';
 
 enum SilenceMode {
   normal('NORMAL', 'Normal', 'Audible ringtone and alerts active', Icons.volume_up_rounded),
@@ -30,13 +31,13 @@ enum SilenceMode {
   Color get color {
     switch (this) {
       case SilenceMode.normal:
-        return const Color(0xFF22C55E);
+        return CustomConfig.soundNormalColor;
       case SilenceMode.vibrate:
-        return const Color(0xFF38BDF8);
+        return CustomConfig.soundVibrateColor;
       case SilenceMode.silent:
-        return const Color(0xFF7865F7);
+        return CustomConfig.soundSilentColor;
       case SilenceMode.dnd:
-        return const Color(0xFFEF4444);
+        return CustomConfig.soundSilentColor;
     }
   }
 }
@@ -108,10 +109,7 @@ class TimeSchedule {
   }
 
   String formatTime(int hour, int minute) {
-    final period = hour >= 12 ? 'PM' : 'AM';
-    final standardHour = hour % 12 == 0 ? 12 : hour % 12;
-    final formattedMinute = minute.toString().padLeft(2, '0');
-    return '$standardHour:$formattedMinute $period';
+    return CustomConfig.formatTime(hour, minute);
   }
 
   String get formattedTimeRange {

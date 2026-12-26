@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_typography.dart';
 import '../../../../core/theme/spacing.dart';
 
 class DndPermissionBanner extends StatelessWidget {
@@ -18,17 +19,17 @@ class DndPermissionBanner extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 16),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF261D15) : const Color(0xFFFFF7ED),
+        color: isDark ? AppColors.darkCard : AppColors.lightCard,
         borderRadius: BorderRadius.circular(Spacing.radiusLg),
         border: Border.all(
-          color: isDark ? const Color(0xFF78350F) : const Color(0xFFFED7AA),
-          width: 1.2,
+          color: AppColors.warning.withValues(alpha: 0.4),
+          width: 1,
         ),
         boxShadow: [
           BoxShadow(
-            color: isDark ? const Color(0x33000000) : const Color(0x0A0B1020),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
+            color: isDark ? const Color(0x22000000) : const Color(0x06182230),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
           ),
         ],
       ),
@@ -39,15 +40,16 @@ class DndPermissionBanner extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
-                padding: const EdgeInsets.all(9),
+                width: 38,
+                height: 38,
                 decoration: BoxDecoration(
-                  color: AppColors.warning.withValues(alpha: isDark ? 0.22 : 0.15),
+                  color: AppColors.warning.withValues(alpha: isDark ? 0.20 : 0.12),
                   shape: BoxShape.circle,
                 ),
                 child: const Icon(
                   Icons.warning_amber_rounded,
                   color: AppColors.warning,
-                  size: 22,
+                  size: 20,
                 ),
               ),
               const SizedBox(width: 12),
@@ -58,19 +60,21 @@ class DndPermissionBanner extends StatelessWidget {
                     Text(
                       'DND Permission Required',
                       style: TextStyle(
-                        color: isDark ? const Color(0xFFFDE68A) : const Color(0xFF92400E),
-                        fontWeight: FontWeight.w700,
-                        fontSize: 15,
+                        fontFamily: AppTypography.fontFamily,
+                        color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 14.5,
                         letterSpacing: -0.2,
                       ),
                     ),
                     const SizedBox(height: 3),
                     Text(
-                      'Android requires Do Not Disturb access so SilentSync can automatically silence calls and notifications according to your schedule.',
+                      'Do Not Disturb access allows QuietTime to automatically mute calls and notifications on schedule.',
                       style: TextStyle(
-                        color: isDark ? const Color(0xFFD1D5DB) : const Color(0xFF78350F),
-                        fontSize: 12.5,
-                        height: 1.4,
+                        fontFamily: AppTypography.fontFamily,
+                        color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                        fontSize: 12,
+                        height: 1.35,
                       ),
                     ),
                   ],
@@ -85,15 +89,19 @@ class DndPermissionBanner extends StatelessWidget {
               style: FilledButton.styleFrom(
                 backgroundColor: AppColors.warning,
                 foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Spacing.radiusSm)),
                 elevation: 0,
               ),
               onPressed: onRequestPermission,
-              icon: const Icon(Icons.settings_suggest_rounded, size: 18),
+              icon: const Icon(Icons.settings_suggest_rounded, size: 16),
               label: const Text(
                 'Grant Access',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                style: TextStyle(
+                  fontFamily: AppTypography.fontFamily,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
           ),

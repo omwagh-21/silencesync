@@ -4,7 +4,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/services/activity_service.dart';
 import '../../../core/services/sound_scheduler_service.dart';
 import '../../calls/data/emergency_calls_repository.dart';
-import '../../time_rules/domain/models/time_schedule.dart';
 import '../domain/models/contact_rule.dart';
 
 class ContactRulesRepository extends ChangeNotifier {
@@ -33,46 +32,28 @@ class ContactRulesRepository extends ChangeNotifier {
       final jsonStr = prefs.getString(_prefsKey);
       if (jsonStr != null && jsonStr.isNotEmpty) {
         final List<dynamic> list = jsonDecode(jsonStr);
-        _rules = list.map((e) => ContactRule.fromJson(e as Map<String, dynamic>)).toList();
+        final loaded = list.map((e) => ContactRule.fromJson(e as Map<String, dynamic>)).toList();
+        // Remove legacy sample contact rules from previously saved preferences
+        _rules = loaded
+            .where((r) =>
+                r.id != 'contact_rule_1' &&
+                r.id != 'contact_rule_2' &&
+                r.contactName != 'Alex Turner (Work)' &&
+                r.contactName != 'Study Group Lead')
+            .toList();
+        if (_rules.length != loaded.length) {
+          await _persist();
+        }
       } else {
-        _rules = _defaultContactRules();
+        _rules = [];
         await _persist();
       }
     } catch (e) {
       debugPrint('Error initializing ContactRulesRepository: $e');
-      _rules = _defaultContactRules();
+      _rules = [];
     }
 
     notifyListeners();
-  }
-
-  List<ContactRule> _defaultContactRules() {
-    return [
-      const ContactRule(
-        id: 'contact_rule_1',
-        contactName: 'Alex Turner (Work)',
-        phoneNumber: '+1 (555) 678-1234',
-        soundMode: SilenceMode.vibrate,
-        activeDays: [1, 2, 3, 4, 5],
-        startHour: 9,
-        startMinute: 0,
-        endHour: 18,
-        endMinute: 0,
-        isAllDay: false,
-        isEnabled: true,
-        note: 'Vibrate during office hours only',
-      ),
-      const ContactRule(
-        id: 'contact_rule_2',
-        contactName: 'Study Group Lead',
-        phoneNumber: '+1 (555) 321-4321',
-        soundMode: SilenceMode.silent,
-        activeDays: [],
-        isAllDay: true,
-        isEnabled: true,
-        note: 'Always mute incoming calls from study group lead',
-      ),
-    ];
   }
 
   ContactRule? findMatchingRule(String incomingNumber) {

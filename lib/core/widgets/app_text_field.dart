@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_typography.dart';
 import '../theme/spacing.dart';
 
-/// Premium Styled Text Input with label, validation and optional prefix/suffix.
+/// Premium Minimalist Text Input with label, validation and optional prefix/suffix.
 class AppTextField extends StatelessWidget {
   final TextEditingController? controller;
   final String? label;
@@ -40,6 +41,7 @@ class AppTextField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final primaryAccent = isDark ? AppColors.darkPrimary : AppColors.primary;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -49,6 +51,7 @@ class AppTextField extends StatelessWidget {
           Text(
             label!,
             style: TextStyle(
+              fontFamily: AppTypography.fontFamily,
               fontSize: 13,
               fontWeight: FontWeight.w600,
               color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
@@ -68,8 +71,9 @@ class AppTextField extends StatelessWidget {
           enabled: enabled,
           autofocus: autofocus,
           style: TextStyle(
+            fontFamily: AppTypography.fontFamily,
             fontSize: 14.5,
-            fontWeight: FontWeight.w500,
+            fontWeight: FontWeight.w400,
             color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
           ),
           decoration: InputDecoration(
@@ -79,7 +83,7 @@ class AppTextField extends StatelessWidget {
             suffixIcon: suffixIcon,
             filled: true,
             fillColor: isDark ? AppColors.darkInputFill : AppColors.lightInputFill,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(Spacing.radiusMd),
               borderSide: BorderSide(
@@ -96,17 +100,29 @@ class AppTextField extends StatelessWidget {
             ),
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(Spacing.radiusMd),
-              borderSide: const BorderSide(
-                color: AppColors.primary,
-                width: 1.8,
+              borderSide: BorderSide(
+                color: primaryAccent,
+                width: 1.5,
               ),
             ),
             errorBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(Spacing.radiusMd),
               borderSide: const BorderSide(
                 color: AppColors.error,
-                width: 1.2,
+                width: 1,
               ),
+            ),
+            focusedErrorBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(Spacing.radiusMd),
+              borderSide: const BorderSide(
+                color: AppColors.error,
+                width: 1.5,
+              ),
+            ),
+            hintStyle: TextStyle(
+              fontFamily: AppTypography.fontFamily,
+              color: isDark ? AppColors.darkTextMuted : AppColors.textMuted,
+              fontSize: 14,
             ),
           ),
         ),
@@ -114,4 +130,3 @@ class AppTextField extends StatelessWidget {
     );
   }
 }
-

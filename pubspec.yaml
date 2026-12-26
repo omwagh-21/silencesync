@@ -17,13 +17,11 @@ dependencies:
   intl: ^0.20.3
   firebase_core: ^4.0.0
   firebase_auth: ^6.0.0
-  firebase_ai: ^4.0.0
   firebase_app_check: ^0.4.0
   google_sign_in: ^7.2.0
   flutter_map: ^8.3.2
   latlong2: ^0.10.1
   http: ^1.6.0
-  image_picker: ^1.1.2
 
 
 dev_dependencies:
@@ -37,26 +35,32 @@ dev_dependencies:
 flutter_launcher_icons:
   android: true
   ios: true
-  image_path: "assets/images/silencesync_logo.png"
+  image_path: "assets/images/quitetime_icon_full.png"
   remove_alpha_ios: true
-  adaptive_icon_background: "#020C30"
-  adaptive_icon_foreground: "assets/images/silencesync_logo.png"
+  adaptive_icon_background: "assets/images/quitetime_icon_bg.png"
+  adaptive_icon_foreground: "assets/images/quitetime_icon_fg.png"
+  adaptive_icon_foreground_inset: 0
   web:
     generate: true
-    image_path: "assets/images/silencesync_logo.png"
-    background_color: "#020C30"
-    theme_color: "#020C30"
+    image_path: "assets/images/quitetime_icon_full.png"
+    background_color: "#0B335B"
+    theme_color: "#0B335B"
   windows:
     generate: true
-    image_path: "assets/images/silencesync_logo.png"
+    image_path: "assets/images/quitetime_icon_full.png"
     icon_size: 48
   macos:
     generate: true
-    image_path: "assets/images/silencesync_logo.png"
+    image_path: "assets/images/quitetime_icon_full.png"
 
 flutter:
   uses-material-design: true
 
   assets:
+    - assets/images/silencesync_heritage_refresh.png
     - assets/images/silencesync_logo.png
     - assets/images/silencesync_splash.png
+    - assets/images/avatar_1.jpg
+    - assets/images/avatar_2.jpg
+    - assets/images/avatar_3.jpg
+    - assets/images/avatar_4.jpg

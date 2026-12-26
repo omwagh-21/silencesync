@@ -575,4 +575,26 @@ class SoundSchedulerService {
       return false;
     }
   }
+
+  Future<bool> isSmsPermissionGranted() async {
+    if (!_isAndroid) return true;
+    try {
+      final bool? result = await _channel.invokeMethod<bool>('isSmsPermissionGranted');
+      return result ?? false;
+    } on PlatformException catch (e) {
+      debugPrint('Error checking SMS permission: ${e.message}');
+      return false;
+    }
+  }
+
+  Future<bool> requestSmsPermission() async {
+    if (!_isAndroid) return true;
+    try {
+      final bool? result = await _channel.invokeMethod<bool>('requestSmsPermission');
+      return result ?? false;
+    } on PlatformException catch (e) {
+      debugPrint('Error requesting SMS permission: ${e.message}');
+      return false;
+    }
+  }
 }

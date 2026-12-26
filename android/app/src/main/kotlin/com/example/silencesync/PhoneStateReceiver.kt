@@ -23,11 +23,15 @@ class PhoneStateReceiver : BroadcastReceiver() {
         private const val EMERGENCY_NOTIF_ID = 9911
         private const val PREFS_NAME = "FlutterSharedPreferences"
 
+        // Persistent muted-call restore keys (stored in AlarmHelper.PREFS_NAME)
+        const val KEY_MUTED_CALL_ACTIVE = "muted_call_active"
+        private const val KEY_MUTED_SAVED_MODE = "muted_saved_ringer_mode"
+        private const val KEY_MUTED_SAVED_RING_VOL = "muted_saved_ring_volume"
+        private const val KEY_MUTED_SAVED_FILTER = "muted_saved_interruption_filter"
+
         // Tracks state across calls in memory
         private var isEmergencyOverriding = false
         private var savedRingerMode = AudioManager.RINGER_MODE_NORMAL
-        private var lastCallNumber: String? = null
-        private var lastCallTime: Long = 0L
         private var callCountInWindow = 0
 
         // Per-call tracking
@@ -40,6 +44,7 @@ class PhoneStateReceiver : BroadcastReceiver() {
         if (intent.action != TelephonyManager.ACTION_PHONE_STATE_CHANGED) return
 
         val stateStr = intent.getStringExtra(TelephonyManager.EXTRA_STATE) ?: return
+        @Suppress("DEPRECATION")
         val incomingNumber = intent.getStringExtra(TelephonyManager.EXTRA_INCOMING_NUMBER) ?: ""
 
         Log.d(TAG, "Phone state changed: $stateStr, incoming: $incomingNumber")
@@ -49,10 +54,16 @@ class PhoneStateReceiver : BroadcastReceiver() {
 
         when (stateStr) {
             TelephonyManager.EXTRA_STATE_RINGING -> {
-                currentIncomingNumber = incomingNumber
+                if (incomingNumber.isNotEmpty()) {
+                    currentIncomingNumber = incomingNumber
+                }
                 wasAnswered = false
-                currentOverrideReason = null
-                handleIncomingRinging(context, audioManager, prefs, incomingNumber)
+                if (incomingNumber.isEmpty() && currentIncomingNumber.isEmpty()) {
+                    // Android 9+ often sends an initial RINGING broadcast before the number broadcast.
+                    Log.d(TAG, "RINGING broadcast had no incoming number (ensure READ_CALL_LOG is granted).")
+                    return
+                }
+                handleIncomingRinging(context, audioManager, prefs, currentIncomingNumber)
             }
             TelephonyManager.EXTRA_STATE_OFFHOOK -> {
                 wasAnswered = true
@@ -101,6 +112,76 @@ class PhoneStateReceiver : BroadcastReceiver() {
         val vipJson = prefs.getString("flutter.silencesync_vip_contacts", null)
 
         val cleanIncoming = incomingNumber.replace(Regex("[^0-9]"), "")
+
+        // 0. Check Muted Contacts Safeguard (ALWAYS SILENT even if no schedule is active)
+        val mutedContactsEnabled = prefs.getBoolean("flutter.silencesync_muted_contacts_enabled", true)
+        val mutedContactsJson = prefs.getString("flutter.silencesync_muted_contacts", null)
+
+        var matchedMutedContactName: String? = null
+        if (mutedContactsEnabled && !mutedContactsJson.isNullOrEmpty() && cleanIncoming.isNotEmpty()) {
+            try {
+                val array = JSONArray(mutedContactsJson)
+                for (i in 0 until array.length()) {
+                    val obj = array.getJSONObject(i)
+                    val isEnabled = obj.optBoolean("isEnabled", true)
+                    if (!isEnabled) continue
+
+                    val mutedPhone = obj.optString("phoneNumber", "").replace(Regex("[^0-9]"), "")
+                    if (mutedPhone.isNotEmpty() && numbersMatch(cleanIncoming, mutedPhone)) {
+                        matchedMutedContactName = obj.optString("name", "Muted Contact")
+                        break
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Error checking muted contacts: ${e.message}")
+            }
+        }
+
+        if (matchedMutedContactName != null) {
+            Log.i(TAG, "Incoming call from MUTED contact: $matchedMutedContactName ($cleanIncoming). Forcing silent regardless of routine or sound mode.")
+            val statePrefs = context.getSharedPreferences(AlarmHelper.PREFS_NAME, Context.MODE_PRIVATE)
+            val alreadyMuted = statePrefs.getBoolean(KEY_MUTED_CALL_ACTIVE, false)
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            val hasDnd = SoundManager.hasDndAccess(context)
+
+            if (!isEmergencyOverriding && !alreadyMuted) {
+                val currentFilter = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && hasDnd) {
+                    nm?.currentInterruptionFilter ?: NotificationManager.INTERRUPTION_FILTER_ALL
+                } else {
+                    NotificationManager.INTERRUPTION_FILTER_ALL
+                }
+                statePrefs.edit()
+                    .putBoolean(KEY_MUTED_CALL_ACTIVE, true)
+                    .putInt(KEY_MUTED_SAVED_MODE, audioManager.ringerMode)
+                    .putInt(KEY_MUTED_SAVED_RING_VOL, audioManager.getStreamVolume(AudioManager.STREAM_RING))
+                    .putInt(KEY_MUTED_SAVED_FILTER, currentFilter)
+                    .apply()
+            }
+            currentOverrideReason = "Muted Contact Safeguard ($matchedMutedContactName)"
+
+            // Force complete silence (blocks both ringtone AND vibration) whether a routine or silent mode is ON or OFF
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && hasDnd) {
+                    nm?.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_NONE)
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Error setting interruption filter for muted contact: ${e.message}")
+            }
+            try {
+                audioManager.ringerMode = AudioManager.RINGER_MODE_SILENT
+            } catch (e: Exception) {
+                Log.w(TAG, "Error setting RINGER_MODE_SILENT for muted contact: ${e.message}")
+            }
+            try {
+                audioManager.adjustStreamVolume(AudioManager.STREAM_RING, AudioManager.ADJUST_MUTE, 0)
+            } catch (_: Exception) {}
+            try {
+                audioManager.setStreamVolume(AudioManager.STREAM_RING, 0, 0)
+            } catch (e: Exception) {
+                Log.w(TAG, "Error setting STREAM_RING volume to 0 for muted contact: ${e.message}")
+            }
+            return
+        }
 
         // 1. Check VIP and Priority Match
         var matchedVipName: String? = null
@@ -248,9 +329,10 @@ class PhoneStateReceiver : BroadcastReceiver() {
             Log.e(TAG, "Error writing call history entry: ${e.message}")
         }
 
-        // 2. Check if missed during active silence routine
-        val activeSchedId = prefs.getString(AlarmHelper.KEY_ACTIVE_SCHEDULE_ID, null)
-        val activeSchedTitle = prefs.getString(AlarmHelper.KEY_ACTIVE_SCHEDULE_TITLE, "Routine") ?: "Routine"
+        // 2. Check if missed during active silence routine (read from AlarmHelper.PREFS_NAME!)
+        val statePrefs = context.getSharedPreferences(AlarmHelper.PREFS_NAME, Context.MODE_PRIVATE)
+        val activeSchedId = statePrefs.getString(AlarmHelper.KEY_ACTIVE_SCHEDULE_ID, null)
+        val activeSchedTitle = statePrefs.getString(AlarmHelper.KEY_ACTIVE_SCHEDULE_TITLE, "Routine") ?: "Routine"
 
         if (wasMissed && activeSchedId != null && !isOverride) {
             try {
@@ -271,15 +353,46 @@ class PhoneStateReceiver : BroadcastReceiver() {
             }
         }
 
-        // 3. Restore ringer state after emergency override
+        // 3. Restore pre-call ringer state after muted contact call or emergency override
+        val wasMutedCallActive = statePrefs.getBoolean(KEY_MUTED_CALL_ACTIVE, false)
+        if (wasMutedCallActive) {
+            val prevMode = statePrefs.getInt(KEY_MUTED_SAVED_MODE, AudioManager.RINGER_MODE_NORMAL)
+            val prevVol = statePrefs.getInt(KEY_MUTED_SAVED_RING_VOL, -1)
+            val prevFilter = statePrefs.getInt(KEY_MUTED_SAVED_FILTER, NotificationManager.INTERRUPTION_FILTER_ALL)
+            Log.i(TAG, "Muted contact call ended. Restoring pre-call state: mode=$prevMode, vol=$prevVol, filter=$prevFilter, activeSched=$activeSchedId")
+
+            statePrefs.edit().putBoolean(KEY_MUTED_CALL_ACTIVE, false).apply()
+
+            try {
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && SoundManager.hasDndAccess(context)) {
+                    nm?.setInterruptionFilter(prevFilter)
+                }
+                if (prevMode == AudioManager.RINGER_MODE_NORMAL) {
+                    try {
+                        audioManager.adjustStreamVolume(AudioManager.STREAM_RING, AudioManager.ADJUST_UNMUTE, 0)
+                    } catch (_: Exception) {}
+                }
+                audioManager.ringerMode = prevMode
+                if (prevVol >= 0 && prevMode == AudioManager.RINGER_MODE_NORMAL) {
+                    audioManager.setStreamVolume(AudioManager.STREAM_RING, prevVol, 0)
+                }
+                // Re-verify active schedule remains properly enforced
+                if (activeSchedId != null) {
+                    AlarmHelper.checkAndApplyCurrentSchedule(context)
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Error restoring ringer after muted contact call: ${e.message}")
+            }
+        }
+
         if (isEmergencyOverriding) {
             Log.i(TAG, "Call ended. Restoring pre-override ringer mode: $savedRingerMode")
             isEmergencyOverriding = false
 
             try {
                 if (activeSchedId != null) {
-                    // Re-apply active silence routine
-                    SoundManager.applySilence(context, activeSchedId, activeSchedTitle, "SILENT")
+                    AlarmHelper.checkAndApplyCurrentSchedule(context)
                 } else {
                     audioManager.ringerMode = savedRingerMode
                 }

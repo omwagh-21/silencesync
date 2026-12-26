@@ -1,8 +1,8 @@
-// lib/core/theme/app_card.dart
 import 'package:flutter/material.dart';
 import 'app_colors.dart';
 import 'spacing.dart';
 
+/// AppCard: Clean minimalist card surface with subtle hairline border and refined shadow.
 class AppCard extends StatelessWidget {
   final Widget child;
   final bool isActive;
@@ -26,16 +26,18 @@ class AppCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final effectiveRadius = borderRadius ?? Spacing.radiusLg;
-    final border = isActive && accentColor != null
-        ? Border.all(color: accentColor!.withValues(alpha: 0.7), width: 1.5)
+    final primaryColor = accentColor ?? (isDark ? AppColors.darkPrimary : AppColors.primary);
+
+    final border = isActive
+        ? Border.all(color: primaryColor.withValues(alpha: 0.6), width: 1.5)
         : Border.all(
             color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
             width: 1,
           );
 
-    final shadowColor = isActive && accentColor != null
-        ? accentColor!.withValues(alpha: 0.18)
-        : (isDark ? const Color(0x33000000) : const Color(0x0A0B1020));
+    final shadowColor = isActive
+        ? primaryColor.withValues(alpha: isDark ? 0.20 : 0.12)
+        : (isDark ? const Color(0x24000000) : const Color(0x06182230));
 
     return Container(
       margin: const EdgeInsets.only(bottom: Spacing.md),
@@ -46,8 +48,8 @@ class AppCard extends StatelessWidget {
         boxShadow: [
           BoxShadow(
             color: shadowColor,
-            blurRadius: isActive ? 18 : 12,
-            offset: const Offset(0, 4),
+            blurRadius: isActive ? 14 : 8,
+            offset: const Offset(0, 2),
           ),
         ],
       ),

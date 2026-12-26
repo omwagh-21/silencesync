@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../../core/services/permission_guard.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_typography.dart';
 import '../../../../core/theme/spacing.dart';
+import '../../../../custom_config.dart';
 import '../../domain/models/time_schedule.dart';
 
 /// Professional Timeline-Based Schedule Card.
@@ -36,9 +38,10 @@ class ScheduleCard extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isActive = schedule.isCurrentlyActive();
     final accentColor = schedule.accentColor;
+    final primaryAccent = isDark ? AppColors.darkPrimary : AppColors.primary;
 
     if (!showTimelineRail) {
-      return _buildDockedBlock(context, isDark, isActive, accentColor);
+      return _buildDockedBlock(context, isDark, isActive, accentColor, primaryAccent);
     }
 
     return IntrinsicHeight(
@@ -54,10 +57,11 @@ class ScheduleCard extends StatelessWidget {
                 Text(
                   _formatShortTime(schedule.startHour, schedule.startMinute),
                   style: TextStyle(
+                    fontFamily: AppTypography.fontFamily,
                     fontSize: 11,
-                    fontWeight: isActive ? FontWeight.w800 : FontWeight.w600,
+                    fontWeight: isActive ? FontWeight.w600 : FontWeight.w500,
                     color: isActive
-                        ? AppColors.primary
+                        ? primaryAccent
                         : (isDark ? AppColors.darkTextSecondary : AppColors.textSecondary),
                     letterSpacing: -0.2,
                   ),
@@ -70,9 +74,9 @@ class ScheduleCard extends StatelessWidget {
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     color: isActive
-                        ? AppColors.primary
+                        ? primaryAccent
                         : (schedule.isEnabled
-                            ? accentColor.withValues(alpha: isDark ? 0.4 : 0.6)
+                            ? accentColor.withValues(alpha: isDark ? 0.5 : 0.7)
                             : (isDark ? AppColors.darkBorder : AppColors.lightBorder)),
                     border: Border.all(
                       color: isActive
@@ -83,32 +87,21 @@ class ScheduleCard extends StatelessWidget {
                     boxShadow: isActive
                         ? [
                             BoxShadow(
-                              color: AppColors.primary.withValues(alpha: 0.6),
-                              blurRadius: 8,
-                              spreadRadius: 2,
+                              color: primaryAccent.withValues(alpha: 0.4),
+                              blurRadius: 6,
+                              spreadRadius: 1,
                             ),
                           ]
                         : null,
                   ),
                 ),
-                // Continuous vertical line connecting to the next node
+                // Continuous vertical line connecting to next node
                 Expanded(
                   child: Center(
                     child: Container(
-                      width: 2,
+                      width: 1.5,
                       margin: const EdgeInsets.symmetric(vertical: 2),
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            isActive
-                                ? AppColors.primary
-                                : (isDark ? AppColors.darkBorder : AppColors.lightBorder),
-                            isDark ? AppColors.darkBorder : AppColors.lightBorder,
-                          ],
-                        ),
-                      ),
+                      color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
                     ),
                   ),
                 ),
@@ -116,8 +109,9 @@ class ScheduleCard extends StatelessWidget {
                 Text(
                   _formatShortTime(schedule.endHour, schedule.endMinute),
                   style: TextStyle(
+                    fontFamily: AppTypography.fontFamily,
                     fontSize: 10,
-                    fontWeight: FontWeight.w500,
+                    fontWeight: FontWeight.w400,
                     color: isDark ? AppColors.darkTextMuted : AppColors.textMuted,
                   ),
                 ),
@@ -130,8 +124,8 @@ class ScheduleCard extends StatelessWidget {
           // ── DOCKED SCHEDULE BLOCK ──
           Expanded(
             child: Padding(
-              padding: const EdgeInsets.only(bottom: 14),
-              child: _buildDockedBlock(context, isDark, isActive, accentColor),
+              padding: const EdgeInsets.only(bottom: 12),
+              child: _buildDockedBlock(context, isDark, isActive, accentColor, primaryAccent),
             ),
           ),
         ],
@@ -140,10 +134,7 @@ class ScheduleCard extends StatelessWidget {
   }
 
   String _formatShortTime(int hour, int minute) {
-    final period = hour >= 12 ? 'PM' : 'AM';
-    final h = hour % 12 == 0 ? 12 : hour % 12;
-    final m = minute.toString().padLeft(2, '0');
-    return '$h:$m $period';
+    return CustomConfig.formatTime(hour, minute);
   }
 
   Widget _buildDockedBlock(
@@ -151,6 +142,7 @@ class ScheduleCard extends StatelessWidget {
     bool isDark,
     bool isActive,
     Color accentColor,
+    Color primaryAccent,
   ) {
     final durationMinutes = schedule.durationMinutes;
     final hours = durationMinutes ~/ 60;
@@ -158,14 +150,12 @@ class ScheduleCard extends StatelessWidget {
     final durationStr = mins > 0 ? '${hours}h ${mins}m' : '${hours}h';
 
     return RepaintBoundary(
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
+      child: Container(
         decoration: BoxDecoration(
-          color: isDark ? AppColors.darkCard : Colors.white,
+          color: isDark ? AppColors.darkCard : AppColors.lightCard,
           borderRadius: BorderRadius.circular(Spacing.radiusLg),
           border: isActive
-              ? Border.all(color: AppColors.primary, width: 1.5)
+              ? Border.all(color: primaryAccent, width: 1.5)
               : Border.all(
                   color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
                   width: 1,
@@ -173,10 +163,10 @@ class ScheduleCard extends StatelessWidget {
           boxShadow: [
             BoxShadow(
               color: isActive
-                  ? AppColors.primary.withValues(alpha: isDark ? 0.22 : 0.12)
-                  : (isDark ? const Color(0x22000000) : const Color(0x060F172A)),
-              blurRadius: isActive ? 16 : 8,
-              offset: const Offset(0, 3),
+                  ? primaryAccent.withValues(alpha: isDark ? 0.20 : 0.10)
+                  : (isDark ? const Color(0x22000000) : const Color(0x06182230)),
+              blurRadius: isActive ? 12 : 6,
+              offset: const Offset(0, 2),
             ),
           ],
         ),
@@ -199,14 +189,10 @@ class ScheduleCard extends StatelessWidget {
                         width: 38,
                         height: 38,
                         decoration: BoxDecoration(
-                          color: accentColor.withValues(alpha: isDark ? 0.18 : 0.12),
-                          borderRadius: BorderRadius.circular(Spacing.radiusMd),
-                          border: Border.all(
-                            color: accentColor.withValues(alpha: 0.3),
-                            width: 1,
-                          ),
+                          color: accentColor.withValues(alpha: isDark ? 0.18 : 0.10),
+                          borderRadius: BorderRadius.circular(Spacing.radiusSm),
                         ),
-                        child: Icon(schedule.iconData, color: accentColor, size: 20),
+                        child: Icon(schedule.iconData, color: accentColor, size: 19),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
@@ -219,11 +205,12 @@ class ScheduleCard extends StatelessWidget {
                                   child: Text(
                                     schedule.title,
                                     style: TextStyle(
+                                      fontFamily: AppTypography.fontFamily,
                                       color: schedule.isEnabled
                                           ? (isDark ? AppColors.darkTextPrimary : AppColors.textPrimary)
                                           : (isDark ? AppColors.darkTextMuted : AppColors.textSecondary),
                                       fontSize: 15.5,
-                                      fontWeight: FontWeight.w700,
+                                      fontWeight: FontWeight.w600,
                                       letterSpacing: -0.2,
                                     ),
                                     overflow: TextOverflow.ellipsis,
@@ -232,31 +219,26 @@ class ScheduleCard extends StatelessWidget {
                                 if (isActive) ...[
                                   const SizedBox(width: 6),
                                   Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                     decoration: BoxDecoration(
-                                      color: isDark
-                                          ? AppColors.success.withValues(alpha: 0.18)
-                                          : AppColors.greenLight,
-                                      borderRadius: BorderRadius.circular(8),
-                                      border: Border.all(
-                                        color: isDark ? AppColors.success : AppColors.accentGreen,
-                                        width: 1,
-                                      ),
+                                      color: AppColors.success.withValues(alpha: 0.15),
+                                      borderRadius: BorderRadius.circular(Spacing.radiusSm),
                                     ),
-                                    child: Row(
+                                    child: const Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
                                         CircleAvatar(
                                           radius: 3,
-                                          backgroundColor: isDark ? AppColors.success : AppColors.greenDark,
+                                          backgroundColor: AppColors.success,
                                         ),
-                                        const SizedBox(width: 4),
+                                        SizedBox(width: 4),
                                         Text(
                                           'ACTIVE',
                                           style: TextStyle(
-                                            color: isDark ? AppColors.success : AppColors.greenDark,
+                                            fontFamily: AppTypography.fontFamily,
+                                            color: AppColors.success,
                                             fontSize: 9,
-                                            fontWeight: FontWeight.w800,
+                                            fontWeight: FontWeight.w600,
                                             letterSpacing: 0.5,
                                           ),
                                         ),
@@ -270,11 +252,12 @@ class ScheduleCard extends StatelessWidget {
                             Text(
                               schedule.statusSummary,
                               style: TextStyle(
+                                fontFamily: AppTypography.fontFamily,
                                 color: isActive
-                                    ? (isDark ? AppColors.cyanAccent : AppColors.primary)
+                                    ? primaryAccent
                                     : (isDark ? AppColors.darkTextSecondary : AppColors.textSecondary),
                                 fontSize: 11.5,
-                                fontWeight: isActive ? FontWeight.w600 : FontWeight.normal,
+                                fontWeight: isActive ? FontWeight.w500 : FontWeight.w400,
                               ),
                             ),
                           ],
@@ -286,11 +269,7 @@ class ScheduleCard extends StatelessWidget {
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                         decoration: BoxDecoration(
                           color: accentColor.withValues(alpha: isDark ? 0.16 : 0.10),
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                            color: accentColor.withValues(alpha: 0.25),
-                            width: 1,
-                          ),
+                          borderRadius: BorderRadius.circular(Spacing.radiusSm),
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
@@ -300,9 +279,10 @@ class ScheduleCard extends StatelessWidget {
                             Text(
                               schedule.mode.label,
                               style: TextStyle(
+                                fontFamily: AppTypography.fontFamily,
                                 color: accentColor,
                                 fontSize: 10.5,
-                                fontWeight: FontWeight.w700,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
                           ],
@@ -322,7 +302,7 @@ class ScheduleCard extends StatelessWidget {
                             }
                             onToggle(val);
                           },
-                          activeTrackColor: AppColors.primary,
+                          activeTrackColor: primaryAccent,
                         ),
                       ),
                     ],
@@ -339,11 +319,12 @@ class ScheduleCard extends StatelessWidget {
                         child: Text(
                           schedule.formattedTimeRange,
                           style: TextStyle(
+                            fontFamily: AppTypography.fontFamily,
                             color: schedule.isEnabled
                                 ? (isDark ? AppColors.darkTextPrimary : AppColors.textPrimary)
                                 : (isDark ? AppColors.darkTextMuted : AppColors.textSecondary),
                             fontSize: 13.5,
-                            fontWeight: FontWeight.w600,
+                            fontWeight: FontWeight.w500,
                           ),
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -352,14 +333,15 @@ class ScheduleCard extends StatelessWidget {
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                         decoration: BoxDecoration(
-                          color: isDark ? AppColors.darkCardElevated : const Color(0xFFF1F5F9),
-                          borderRadius: BorderRadius.circular(6),
+                          color: isDark ? AppColors.darkSecondaryBg : AppColors.lightSecondaryBg,
+                          borderRadius: BorderRadius.circular(4),
                         ),
                         child: Text(
                           durationStr,
                           style: TextStyle(
+                            fontFamily: AppTypography.fontFamily,
                             fontSize: 10.5,
-                            fontWeight: FontWeight.w600,
+                            fontWeight: FontWeight.w500,
                             color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
                           ),
                         ),
@@ -369,15 +351,16 @@ class ScheduleCard extends StatelessWidget {
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                           decoration: BoxDecoration(
-                            color: AppColors.primary.withValues(alpha: 0.15),
-                            borderRadius: BorderRadius.circular(6),
+                            color: primaryAccent.withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(4),
                           ),
-                          child: const Text(
+                          child: Text(
                             '+1 day',
                             style: TextStyle(
-                              color: AppColors.primaryLight,
+                              fontFamily: AppTypography.fontFamily,
+                              color: primaryAccent,
                               fontSize: 9.5,
-                              fontWeight: FontWeight.w700,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                         ),
@@ -391,6 +374,11 @@ class ScheduleCard extends StatelessWidget {
                           size: 18,
                         ),
                         padding: EdgeInsets.zero,
+                        color: isDark ? AppColors.darkCard : AppColors.lightCard,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(Spacing.radiusMd),
+                          side: BorderSide(color: isDark ? AppColors.darkBorder : AppColors.lightBorder),
+                        ),
                         onSelected: (val) {
                           switch (val) {
                             case 'edit':
@@ -412,9 +400,9 @@ class ScheduleCard extends StatelessWidget {
                             value: 'edit',
                             child: Row(
                               children: [
-                                Icon(Icons.edit_rounded, size: 18, color: isDark ? Colors.white : AppColors.textPrimary),
+                                Icon(Icons.edit_rounded, size: 18, color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary),
                                 const SizedBox(width: 10),
-                                const Text('Edit Routine'),
+                                const Text('Edit Routine', style: TextStyle(fontFamily: AppTypography.fontFamily, fontSize: 13.5)),
                               ],
                             ),
                           ),
@@ -423,19 +411,19 @@ class ScheduleCard extends StatelessWidget {
                               value: 'duplicate',
                               child: Row(
                                 children: [
-                                  Icon(Icons.copy_rounded, size: 18, color: isDark ? Colors.white : AppColors.textPrimary),
+                                  Icon(Icons.copy_rounded, size: 18, color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary),
                                   const SizedBox(width: 10),
-                                  const Text('Duplicate Routine'),
+                                  const Text('Duplicate Routine', style: TextStyle(fontFamily: AppTypography.fontFamily, fontSize: 13.5)),
                                 ],
                               ),
                             ),
-                          const PopupMenuItem(
+                          PopupMenuItem(
                             value: 'test',
                             child: Row(
                               children: [
-                                Icon(Icons.volume_off_rounded, size: 18, color: AppColors.primary),
+                                Icon(Icons.volume_off_rounded, size: 18, color: primaryAccent),
                                 const SizedBox(width: 10),
-                                Text('Test Silence Now'),
+                                const Text('Test Silence Now', style: TextStyle(fontFamily: AppTypography.fontFamily, fontSize: 13.5)),
                               ],
                             ),
                           ),
@@ -444,9 +432,9 @@ class ScheduleCard extends StatelessWidget {
                             value: 'delete',
                             child: Row(
                               children: [
-                                Icon(Icons.delete_outline_rounded, size: 18, color: AppColors.errorRed),
+                                Icon(Icons.delete_outline_rounded, size: 18, color: AppColors.error),
                                 const SizedBox(width: 10),
-                                Text('Delete', style: TextStyle(color: AppColors.errorRed)),
+                                Text('Delete', style: TextStyle(fontFamily: AppTypography.fontFamily, color: AppColors.error, fontSize: 13.5)),
                               ],
                             ),
                           ),
@@ -480,6 +468,7 @@ class _DaySelectorPills extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final primaryAccent = isDark ? AppColors.darkPrimary : AppColors.primary;
 
     const days = [
       (1, 'M'),
@@ -495,11 +484,11 @@ class _DaySelectorPills extends StatelessWidget {
       children: days.map((entry) {
         final isSelected = repeatDays.contains(entry.$1);
         final color = isSelected
-            ? (isEnabled ? AppColors.primary : const Color(0xFF6B7A99))
-            : (isDark ? AppColors.darkCardElevated : const Color(0xFFEDF1FA));
+            ? (isEnabled ? primaryAccent : (isDark ? AppColors.darkTextMuted : AppColors.textMuted))
+            : (isDark ? AppColors.darkSecondaryBg : AppColors.lightSecondaryBg);
         final textColor = isSelected
             ? Colors.white
-            : (isDark ? AppColors.darkTextMuted : const Color(0xFF94A3B8));
+            : (isDark ? AppColors.darkTextMuted : AppColors.textMuted);
 
         return Container(
           width: 24,
@@ -508,17 +497,21 @@ class _DaySelectorPills extends StatelessWidget {
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: color,
-            shape: BoxShape.circle,
-            border: isSelected && isEnabled
-                ? Border.all(color: AppColors.primaryLight.withValues(alpha: 0.5), width: 1)
-                : null,
+            borderRadius: BorderRadius.circular(6),
+            border: isSelected
+                ? null
+                : Border.all(
+                    color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+                    width: 0.8,
+                  ),
           ),
           child: Text(
             entry.$2,
             style: TextStyle(
+              fontFamily: AppTypography.fontFamily,
               color: textColor,
               fontSize: 10,
-              fontWeight: FontWeight.w700,
+              fontWeight: FontWeight.w600,
             ),
           ),
         );

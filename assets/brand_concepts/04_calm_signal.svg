@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">QuiteTime calm signal</title>
+  <desc id="desc">A phone turned to quiet mode by a scheduled signal.</desc>
+  <defs>
+    <linearGradient id="bg" x1="59" y1="48" x2="456" y2="469" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#0C4D82"/><stop offset="1" stop-color="#061A34"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <!-- A stable phone silhouette creates a strong app-icon shape. -->
+  <rect x="142" y="102" width="197" height="309" rx="39" fill="none" stroke="#5EEAD4" stroke-width="27"/>
+  <path d="M216 136h49" stroke="#BFFBF4" stroke-linecap="round" stroke-width="14"/>
+  <circle cx="241" cy="374" r="11" fill="#BFFBF4"/>
+  <!-- Instead of a second large clock, a clock hand is integrated into the silence gesture. -->
+  <path d="M205 238c0-24 16-42 36-42s36 18 36 42v22l13 18h-98l13-18z" fill="#14B8A6"/>
+  <path d="M180 191l124 124" stroke="#F8FAFC" stroke-linecap="round" stroke-width="22"/>
+  <circle cx="356" cy="164" r="55" fill="#0B355C" stroke="#5EEAD4" stroke-width="16"/>
+  <path d="M356 133v32l22 14" fill="none" stroke="#BFFBF4" stroke-linecap="round" stroke-linejoin="round" stroke-width="14"/>
+  <circle cx="356" cy="164" r="7" fill="#BFFBF4"/>
+</svg>

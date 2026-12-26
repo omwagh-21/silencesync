@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">QuiteTime heritage refresh</title>
+  <desc id="desc">A modernized silent phone and scheduled-time icon.</desc>
+  <defs>
+    <linearGradient id="bg" x1="48" y1="30" x2="464" y2="482" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#0F4C81"/><stop offset="1" stop-color="#071E3A"/>
+    </linearGradient>
+    <linearGradient id="aqua" x1="118" y1="108" x2="392" y2="404" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5EEAD4"/><stop offset="1" stop-color="#14B8A6"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <!-- Familiar phone outline, reduced to one confident stroke. -->
+  <path d="M158 133c0-19 15-34 34-34h92M158 133v238c0 23 18 41 41 41h114c23 0 41-18 41-41V238" fill="none" stroke="url(#aqua)" stroke-linecap="round" stroke-linejoin="round" stroke-width="27"/>
+  <circle cx="256" cy="378" r="12" fill="#5EEAD4"/>
+  <!-- Quiet symbol: one small bell, then a decisive mute line. -->
+  <path d="M217 263c0-25 16-43 39-43s39 18 39 43v25l14 19h-106l14-19zM242 323c3 10 10 15 14 15s11-5 14-15" fill="none" stroke="#BFFBF4" stroke-linecap="round" stroke-linejoin="round" stroke-width="17"/>
+  <path d="M196 211l123 123" stroke="#5EEAD4" stroke-linecap="round" stroke-width="22"/>
+  <!-- Schedule badge retains the original clock cue. -->
+  <circle cx="353" cy="151" r="76" fill="#0A3158" stroke="#5EEAD4" stroke-width="18"/>
+  <path d="M353 111v42l30 18" fill="none" stroke="#BFFBF4" stroke-linecap="round" stroke-linejoin="round" stroke-width="16"/>
+  <circle cx="353" cy="151" r="8" fill="#BFFBF4"/>
+</svg>

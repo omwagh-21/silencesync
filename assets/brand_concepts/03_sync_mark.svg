@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">QuiteTime sync mark</title>
+  <desc id="desc">An abstract synchronized quiet-time mark based on a clock and a mute line.</desc>
+  <defs>
+    <linearGradient id="bg" x1="42" y1="52" x2="470" y2="457" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#123A69"/><stop offset="1" stop-color="#071B35"/>
+    </linearGradient>
+    <linearGradient id="mark" x1="147" y1="142" x2="376" y2="382" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#99F6E4"/><stop offset="1" stop-color="#14B8A6"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <!-- A Q-shaped clock: memorable without a literal phone outline. -->
+  <circle cx="244" cy="244" r="111" fill="none" stroke="url(#mark)" stroke-width="35"/>
+  <path d="M244 178v70l48 31" fill="none" stroke="#F8FAFC" stroke-linecap="round" stroke-linejoin="round" stroke-width="25"/>
+  <path d="M322 322l58 58" fill="none" stroke="url(#mark)" stroke-linecap="round" stroke-width="37"/>
+  <!-- Two minimal waves say “sound”, with the same diagonal as the Q tail. -->
+  <path d="M155 283c-18-19-18-51 0-70M128 308c-34-34-34-90 0-124" fill="none" stroke="#5EEAD4" stroke-linecap="round" stroke-width="16"/>
+  <path d="M136 148l237 237" stroke="#F8FAFC" stroke-linecap="round" stroke-width="20" opacity=".96"/>
+</svg>

@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/services/activity_service.dart';
 import '../../../core/services/sound_scheduler_service.dart';
+import '../../../custom_config.dart';
 import '../../rules/data/rule_engine_service.dart';
 import '../../rules/domain/models/active_rule.dart';
 import '../../time_rules/domain/models/time_schedule.dart';
@@ -30,7 +31,7 @@ class GeofenceLocationItem {
     required this.radiusMeters,
     this.silenceMode = SilenceMode.silent,
     this.isInside = false,
-    this.isEnabled = true,
+    this.isEnabled = false,
   });
 
   Map<String, dynamic> toJson() => {
@@ -57,7 +58,7 @@ class GeofenceLocationItem {
       orElse: () => SilenceMode.silent,
     ),
     isInside: json['isInside'] as bool? ?? false,
-    isEnabled: json['isEnabled'] as bool? ?? true,
+    isEnabled: json['isEnabled'] as bool? ?? false,
   );
 
   GeofenceLocationItem copyWith({
@@ -95,7 +96,7 @@ class LocationRepository extends ChangeNotifier {
   final SoundSchedulerService _soundService = SoundSchedulerService();
   final ActivityService _activityService = ActivityService();
 
-  List<GeofenceLocationItem> _locations = _defaultLocations();
+  List<GeofenceLocationItem> _locations = List<GeofenceLocationItem>.from(_defaultLocations());
   bool _isLoading = false;
   bool _hasLocationPermission = true;
   bool _isLocationServiceEnabled = true;
@@ -165,14 +166,19 @@ class LocationRepository extends ChangeNotifier {
       if (jsonStr != null && jsonStr.isNotEmpty) {
         final List<dynamic> list = jsonDecode(jsonStr);
         final loaded = list.map((e) => GeofenceLocationItem.fromJson(e as Map<String, dynamic>)).toList();
-        // Remove legacy sample geofences
-        _locations = loaded.where((l) => !const {'geo_1', 'geo_2', 'geo_3'}.contains(l.id)).toList();
+        // Remove legacy sample geofences and ensure any sample geofences default to OFF
+        _locations = loaded.map((l) {
+          if (l.id.startsWith('geo_sample_')) {
+            return l.copyWith(isEnabled: false);
+          }
+          return l;
+        }).where((l) => !const {'geo_1', 'geo_2', 'geo_3'}.contains(l.id)).toList();
         notifyListeners();
         if (_locations.length != loaded.length) {
           await _persist();
         }
       } else {
-        _locations = [];
+        _locations = List<GeofenceLocationItem>.from(_defaultLocations());
         await _persist();
       }
 
@@ -314,8 +320,18 @@ class LocationRepository extends ChangeNotifier {
             ),
           );
           await _activityService.logActivity(
-            title: 'Auto-Silenced: Entered ${loc.name}',
-            subtitle: 'Device entered ${loc.name} (${dist.toInt()}m from center). Ringer set to ${loc.silenceMode.label}.',
+            title: CustomConfig.formatMessage(
+              CustomConfig.notifLocationEnteredTitle,
+              {'name': loc.name},
+            ),
+            subtitle: CustomConfig.formatMessage(
+              CustomConfig.notifLocationEnteredBody,
+              {
+                'name': loc.name,
+                'distance': dist.toInt().toString(),
+                'mode': loc.silenceMode.label,
+              },
+            ),
             type: ActivityType.location,
             statusLabel: loc.silenceMode.label.toUpperCase(),
           );
@@ -324,8 +340,17 @@ class LocationRepository extends ChangeNotifier {
         stateChanged = true;
         await RuleEngineService().removeRule(loc.id);
         await _activityService.logActivity(
-          title: 'Left ${loc.name}',
-          subtitle: 'Device moved ${dist.toInt()}m away from ${loc.name}. Geofence boundary exited.',
+          title: CustomConfig.formatMessage(
+            CustomConfig.notifLocationExitedTitle,
+            {'name': loc.name},
+          ),
+          subtitle: CustomConfig.formatMessage(
+            CustomConfig.notifLocationExitedBody,
+            {
+              'name': loc.name,
+              'distance': dist.toInt().toString(),
+            },
+          ),
           type: ActivityType.location,
           statusLabel: 'NORMAL',
         );
@@ -394,7 +419,7 @@ class LocationRepository extends ChangeNotifier {
     notifyListeners();
   }
 
-  static List<GeofenceLocationItem> _defaultLocations() => const [];
+  static List<GeofenceLocationItem> _defaultLocations() => [];
 
   Future<void> _persist() async {
     try {
@@ -407,6 +432,7 @@ class LocationRepository extends ChangeNotifier {
   }
 
   Future<void> addLocation(GeofenceLocationItem item) async {
+    _locations = List<GeofenceLocationItem>.from(_locations);
     _locations.insert(0, item);
     notifyListeners();
     await _persist();

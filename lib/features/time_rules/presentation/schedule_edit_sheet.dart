@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import '../../../core/services/permission_guard.dart';
 import '../../../core/services/sound_scheduler_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_typography.dart';
 import '../../../core/theme/spacing.dart';
+import '../../../custom_config.dart';
 import '../domain/models/time_schedule.dart';
 
-/// Professional Structured Form & Elegant Modal Sheet for Creating and Editing Silence Routines.
+/// Professional Structured Form & Minimalist Modal Sheet for Creating and Editing Silence Routines.
 class ScheduleEditSheet extends StatefulWidget {
   final TimeSchedule? existingSchedule;
   final ValueChanged<TimeSchedule> onSave;
@@ -43,6 +45,7 @@ class _ScheduleEditSheetState extends State<ScheduleEditSheet> {
   late List<int> _repeatDays;
   late SilenceMode _mode;
   late int _iconCode;
+  late bool _isEnabled;
 
   @override
   void initState() {
@@ -55,13 +58,15 @@ class _ScheduleEditSheetState extends State<ScheduleEditSheet> {
       _repeatDays = List<int>.from(s.repeatDays);
       _mode = s.mode;
       _iconCode = s.iconCode;
+      _isEnabled = s.isEnabled;
     } else {
-      _titleController = TextEditingController(text: 'Focus time');
-      _startTime = const TimeOfDay(hour: 9, minute: 0);
-      _endTime = const TimeOfDay(hour: 17, minute: 0);
+      _titleController = TextEditingController(text: 'College');
+      _startTime = const TimeOfDay(hour: 8, minute: 30);
+      _endTime = const TimeOfDay(hour: 13, minute: 30);
       _repeatDays = [1, 2, 3, 4, 5]; // Weekdays
       _mode = SilenceMode.silent;
-      _iconCode = 1;
+      _iconCode = 3;
+      _isEnabled = true;
     }
   }
 
@@ -79,6 +84,7 @@ class _ScheduleEditSheetState extends State<ScheduleEditSheet> {
       _repeatDays = List<int>.from(days);
       _mode = mode;
       _iconCode = icon;
+      _isEnabled = true;
     });
   }
 
@@ -129,10 +135,7 @@ class _ScheduleEditSheetState extends State<ScheduleEditSheet> {
   }
 
   String _formatTimeOfDay(TimeOfDay tod) {
-    final period = tod.period == DayPeriod.pm ? 'PM' : 'AM';
-    final standardHour = tod.hourOfPeriod == 0 ? 12 : tod.hourOfPeriod;
-    final minute = tod.minute.toString().padLeft(2, '0');
-    return '$standardHour:$minute $period';
+    return CustomConfig.formatTimeOfDay(tod);
   }
 
   bool get _crossesMidnight {
@@ -168,8 +171,7 @@ class _ScheduleEditSheetState extends State<ScheduleEditSheet> {
     final title = _titleController.text.trim();
     if (title.isEmpty) return;
 
-    final isEnabled = widget.existingSchedule?.isEnabled ?? true;
-    if (isEnabled && _mode != SilenceMode.normal && _mode != SilenceMode.vibrate) {
+    if (_isEnabled && _mode != SilenceMode.normal && _mode != SilenceMode.vibrate) {
       final dndOk = await PermissionGuard.checkAndPromptDnd(context, routineTitle: title);
       if (!dndOk) return;
     }
@@ -183,7 +185,7 @@ class _ScheduleEditSheetState extends State<ScheduleEditSheet> {
       endMinute: _endTime.minute,
       repeatDays: _repeatDays,
       mode: _mode,
-      isEnabled: isEnabled,
+      isEnabled: _isEnabled,
       iconCode: _iconCode,
       createdAt: widget.existingSchedule?.createdAt ?? DateTime.now(),
     );
@@ -198,25 +200,38 @@ class _ScheduleEditSheetState extends State<ScheduleEditSheet> {
 
     if (mounted) {
       Navigator.of(context).pop();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Row(
+            children: [
+              const Icon(Icons.check_circle_rounded, color: Colors.white, size: 20),
+              const SizedBox(width: 8),
+              Text(CustomConfig.formatMessage(CustomConfig.scheduleSavedMessage, {'title': title})),
+            ],
+          ),
+          backgroundColor: AppColors.success,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final primaryAccent = isDark ? AppColors.darkPrimary : AppColors.primary;
     final isCreating = widget.existingSchedule == null;
 
     return Container(
       decoration: BoxDecoration(
-        color: isDark ? AppColors.darkCard : Colors.white,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x33000000),
-            blurRadius: 28,
-            offset: Offset(0, -6),
+        color: isDark ? AppColors.darkCard : AppColors.lightCard,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(Spacing.radiusSheet)),
+        border: Border(
+          top: BorderSide(
+            color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+            width: 1,
           ),
-        ],
+        ),
       ),
       padding: EdgeInsets.only(
         bottom: MediaQuery.of(context).viewInsets.bottom,
@@ -227,20 +242,20 @@ class _ScheduleEditSheetState extends State<ScheduleEditSheet> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // ── DRAG HANDLE ──
+          // Drag handle
           Center(
             child: Container(
               margin: const EdgeInsets.only(top: 12, bottom: 6),
               width: 36,
               height: 4,
               decoration: BoxDecoration(
-                color: isDark ? AppColors.darkBorder : const Color(0xFFD6DBEA),
+                color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
                 borderRadius: BorderRadius.circular(2),
               ),
             ),
           ),
 
-          // ── MODAL HEADER BAR ──
+          // Header
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 4, 16, 12),
             child: Row(
@@ -250,7 +265,7 @@ class _ScheduleEditSheetState extends State<ScheduleEditSheet> {
                   icon: Icon(
                     Icons.close_rounded,
                     color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
-                    size: 22,
+                    size: 20,
                   ),
                   tooltip: 'Cancel',
                 ),
@@ -262,15 +277,17 @@ class _ScheduleEditSheetState extends State<ScheduleEditSheet> {
                       Text(
                         isCreating ? 'Create Routine' : 'Edit Routine',
                         style: TextStyle(
+                          fontFamily: AppTypography.fontFamily,
                           color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
                           fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: -0.3,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: -0.2,
                         ),
                       ),
                       Text(
                         'Automate silence & ringer controls',
                         style: TextStyle(
+                          fontFamily: AppTypography.fontFamily,
                           color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
                           fontSize: 12,
                         ),
@@ -282,10 +299,11 @@ class _ScheduleEditSheetState extends State<ScheduleEditSheet> {
                   onPressed: _submit,
                   child: Text(
                     isCreating ? 'Save' : 'Update',
-                    style: const TextStyle(
-                      color: AppColors.primary,
+                    style: TextStyle(
+                      fontFamily: AppTypography.fontFamily,
+                      color: primaryAccent,
                       fontSize: 14.5,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
@@ -294,73 +312,85 @@ class _ScheduleEditSheetState extends State<ScheduleEditSheet> {
           ),
           Divider(height: 1, color: isDark ? AppColors.darkBorder : AppColors.lightBorder),
 
-          // ── STRUCTURED FORM BODY ──
+          // Body
           Flexible(
             child: ListView(
               shrinkWrap: true,
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
               children: [
-                // SECTION: PRESETS
-                _SectionTitle(title: 'QUICK TEMPLATES', isDark: isDark),
+                // Presets
+                _SectionTitle(title: 'QUICK PRESETS', isDark: isDark),
                 const SizedBox(height: 8),
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(
                     children: [
                       _PresetChip(
-                        label: 'Focus time',
+                        label: 'College',
+                        icon: Icons.school_outlined,
+                        onTap: () => _applyPreset(
+                          'College',
+                          const TimeOfDay(hour: 8, minute: 30),
+                          const TimeOfDay(hour: 13, minute: 30),
+                          [1, 2, 3, 4, 5],
+                          SilenceMode.silent,
+                          3,
+                        ),
+                      ),
+                      _PresetChip(
+                        label: 'Office',
                         icon: Icons.work_outline_rounded,
                         onTap: () => _applyPreset(
-                          'Focus time',
+                          'Office',
                           const TimeOfDay(hour: 9, minute: 0),
                           const TimeOfDay(hour: 17, minute: 0),
+                          [1, 2, 3, 4, 5],
+                          SilenceMode.vibrate,
+                          1,
+                        ),
+                      ),
+                      _PresetChip(
+                        label: 'Meeting',
+                        icon: Icons.groups_outlined,
+                        onTap: () => _applyPreset(
+                          'Meeting',
+                          const TimeOfDay(hour: 10, minute: 0),
+                          const TimeOfDay(hour: 11, minute: 30),
                           [1, 2, 3, 4, 5],
                           SilenceMode.silent,
                           1,
                         ),
                       ),
                       _PresetChip(
-                        label: 'Wind down / Sleep',
+                        label: 'Exam',
+                        icon: Icons.assignment_outlined,
+                        onTap: () => _applyPreset(
+                          'Exam',
+                          const TimeOfDay(hour: 14, minute: 0),
+                          const TimeOfDay(hour: 17, minute: 0),
+                          [1, 2, 3, 4, 5],
+                          SilenceMode.silent,
+                          3,
+                        ),
+                      ),
+                      _PresetChip(
+                        label: 'Sleep',
                         icon: Icons.bedtime_outlined,
                         onTap: () => _applyPreset(
-                          'Wind down',
-                          const TimeOfDay(hour: 22, minute: 0),
+                          'Sleep',
+                          const TimeOfDay(hour: 22, minute: 30),
                           const TimeOfDay(hour: 7, minute: 0),
                           [1, 2, 3, 4, 5, 6, 7],
                           SilenceMode.dnd,
                           2,
                         ),
                       ),
-                      _PresetChip(
-                        label: 'Library / Study',
-                        icon: Icons.menu_book_rounded,
-                        onTap: () => _applyPreset(
-                          'Library / Study',
-                          const TimeOfDay(hour: 14, minute: 0),
-                          const TimeOfDay(hour: 18, minute: 0),
-                          [1, 3, 5],
-                          SilenceMode.silent,
-                          3,
-                        ),
-                      ),
-                      _PresetChip(
-                        label: 'Workout / Gym',
-                        icon: Icons.fitness_center_rounded,
-                        onTap: () => _applyPreset(
-                          'Workout / Gym',
-                          const TimeOfDay(hour: 6, minute: 30),
-                          const TimeOfDay(hour: 8, minute: 0),
-                          [1, 2, 3, 4, 5, 6],
-                          SilenceMode.vibrate,
-                          4,
-                        ),
-                      ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 18),
 
-                // SECTION: ROUTINE DETAILS
+                // Routine Details
                 _SectionTitle(title: 'ROUTINE DETAILS', isDark: isDark),
                 const SizedBox(height: 8),
                 Container(
@@ -373,9 +403,19 @@ class _ScheduleEditSheetState extends State<ScheduleEditSheet> {
                   ),
                   child: TextField(
                     controller: _titleController,
+                    style: TextStyle(
+                      fontFamily: AppTypography.fontFamily,
+                      fontSize: 14.5,
+                      color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                    ),
                     decoration: InputDecoration(
                       hintText: 'e.g., Focus time, Class, Sleep, Meeting',
-                      prefixIcon: const Icon(Icons.edit_calendar_rounded, size: 20),
+                      hintStyle: TextStyle(
+                        fontFamily: AppTypography.fontFamily,
+                        color: isDark ? AppColors.darkTextMuted : AppColors.textMuted,
+                        fontSize: 14,
+                      ),
+                      prefixIcon: Icon(Icons.edit_calendar_rounded, size: 19, color: primaryAccent),
                       border: InputBorder.none,
                       enabledBorder: InputBorder.none,
                       focusedBorder: InputBorder.none,
@@ -389,9 +429,9 @@ class _ScheduleEditSheetState extends State<ScheduleEditSheet> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 18),
 
-                // SECTION: TIME SCHEDULE & DURATION
+                // Time Schedule
                 _SectionTitle(title: 'TIME & DURATION', isDark: isDark),
                 const SizedBox(height: 8),
                 Row(
@@ -404,7 +444,7 @@ class _ScheduleEditSheetState extends State<ScheduleEditSheet> {
                         onTap: _pickStartTime,
                       ),
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 8),
                     Expanded(
                       child: _TimePickTile(
                         label: 'ENDS AT',
@@ -416,14 +456,13 @@ class _ScheduleEditSheetState extends State<ScheduleEditSheet> {
                   ],
                 ),
                 const SizedBox(height: 8),
-                // Duration & midnight tag row
                 Row(
                   children: [
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                       decoration: BoxDecoration(
-                        color: isDark ? AppColors.darkCardElevated : const Color(0xFFEDF2F7),
-                        borderRadius: BorderRadius.circular(8),
+                        color: isDark ? AppColors.darkSecondaryBg : AppColors.lightSecondaryBg,
+                        borderRadius: BorderRadius.circular(Spacing.radiusSm),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -437,8 +476,9 @@ class _ScheduleEditSheetState extends State<ScheduleEditSheet> {
                           Text(
                             _durationFormatted,
                             style: TextStyle(
+                              fontFamily: AppTypography.fontFamily,
                               fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
+                              fontWeight: FontWeight.w500,
                               color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
                             ),
                           ),
@@ -448,22 +488,23 @@ class _ScheduleEditSheetState extends State<ScheduleEditSheet> {
                     if (_crossesMidnight) ...[
                       const SizedBox(width: 8),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                         decoration: BoxDecoration(
-                          color: AppColors.violetAccent.withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(8),
+                          color: primaryAccent.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(Spacing.radiusSm),
                         ),
-                        child: const Row(
+                        child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(Icons.nightlight_round, size: 13, color: AppColors.violetAccent),
-                            SizedBox(width: 4),
+                            Icon(Icons.nightlight_round, size: 12, color: primaryAccent),
+                            const SizedBox(width: 4),
                             Text(
                               '+1 day · Crosses midnight',
                               style: TextStyle(
-                                color: AppColors.violetAccent,
+                                fontFamily: AppTypography.fontFamily,
+                                color: primaryAccent,
                                 fontSize: 11,
-                                fontWeight: FontWeight.w700,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
                           ],
@@ -472,9 +513,9 @@ class _ScheduleEditSheetState extends State<ScheduleEditSheet> {
                     ],
                   ],
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 18),
 
-                // SECTION: REPEAT SCHEDULE
+                // Repeat Days
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -510,43 +551,178 @@ class _ScheduleEditSheetState extends State<ScheduleEditSheet> {
                       ),
                   ],
                 ),
-                const SizedBox(height: 22),
+                const SizedBox(height: 20),
 
-                // SECTION: SILENCE MODE
+                // Silence Mode
                 _SectionTitle(title: 'SOUND BEHAVIOR', isDark: isDark),
                 const SizedBox(height: 8),
-                for (final mode in SilenceMode.values)
-                  _StructuredModeTile(
-                    mode: mode,
-                    isSelected: _mode == mode,
-                    onTap: () => setState(() => _mode = mode),
+                RadioGroup<SilenceMode>(
+                  groupValue: _mode,
+                  onChanged: (val) {
+                    if (val != null) {
+                      setState(() => _mode = val);
+                    }
+                  },
+                  child: Column(
+                    children: [
+                      for (final mode in SilenceMode.values)
+                        _StructuredModeTile(
+                          mode: mode,
+                          isSelected: _mode == mode,
+                          onTap: () => setState(() => _mode = mode),
+                        ),
+                    ],
                   ),
+                ),
 
                 const SizedBox(height: 16),
-                // Summary banner
+                // Active Toggle
+                _SectionTitle(title: 'ROUTINE STATUS', isDark: isDark),
+                const SizedBox(height: 8),
                 Container(
-                  padding: const EdgeInsets.all(14),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
                   decoration: BoxDecoration(
-                    color: isDark ? AppColors.darkCardElevated : const Color(0xFFF1F5FD),
+                    color: isDark ? AppColors.darkInputFill : AppColors.lightInputFill,
                     borderRadius: BorderRadius.circular(Spacing.radiusMd),
                     border: Border.all(
                       color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
                     ),
                   ),
-                  child: Row(
+                  child: SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      'Turn ON routine now',
+                      style: TextStyle(
+                        fontFamily: AppTypography.fontFamily,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 14.5,
+                        color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                      ),
+                    ),
+                    subtitle: Text(
+                      _isEnabled ? 'Active: Will automatically silence on schedule' : 'Disabled: Inactive until you turn it on',
+                      style: TextStyle(
+                        fontFamily: AppTypography.fontFamily,
+                        fontSize: 12,
+                        color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                      ),
+                    ),
+                    value: _isEnabled,
+                    activeTrackColor: primaryAccent,
+                    onChanged: (val) => setState(() => _isEnabled = val),
+                  ),
+                ),
+
+                const SizedBox(height: 18),
+                // Live Schedule Preview
+                _SectionTitle(title: 'SCHEDULE PREVIEW', isDark: isDark),
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: isDark ? AppColors.darkCardElevated : AppColors.lightSecondaryBg,
+                    borderRadius: BorderRadius.circular(Spacing.radiusMd),
+                    border: Border.all(
+                      color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+                      width: 1,
+                    ),
+                  ),
+                  child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(Icons.info_outline_rounded, color: AppColors.primary, size: 18),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          'Mutes phone to ${_mode.label} mode from ${_formatTimeOfDay(_startTime)} to ${_formatTimeOfDay(_endTime)} on $_formattedDaysSummary.',
-                          style: TextStyle(
-                            color: isDark ? AppColors.darkTextSecondary : const Color(0xFF334155),
-                            fontSize: 12,
-                            height: 1.4,
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: primaryAccent.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(Spacing.radiusSm),
+                            ),
+                            child: Icon(
+                              _iconCode == 2 ? Icons.bedtime_rounded : (_iconCode == 3 ? Icons.school_rounded : Icons.work_rounded),
+                              color: primaryAccent,
+                              size: 18,
+                            ),
                           ),
-                        ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _titleController.text.trim().isEmpty ? 'Untitled Routine' : _titleController.text.trim(),
+                                  style: TextStyle(
+                                    fontFamily: AppTypography.fontFamily,
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w600,
+                                    color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+                                  ),
+                                ),
+                                Text(
+                                  '${_formatTimeOfDay(_startTime)} – ${_formatTimeOfDay(_endTime)} ($_durationFormatted)',
+                                  style: TextStyle(
+                                    fontFamily: AppTypography.fontFamily,
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w500,
+                                    color: primaryAccent,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: (_isEnabled ? AppColors.success : AppColors.textMuted).withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(Spacing.radiusSm),
+                            ),
+                            child: Text(
+                              _isEnabled ? 'ENABLED' : 'PAUSED',
+                              style: TextStyle(
+                                fontFamily: AppTypography.fontFamily,
+                                color: _isEnabled ? AppColors.success : AppColors.textMuted,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: 0.5,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Divider(height: 1, color: isDark ? AppColors.darkBorder : AppColors.lightBorder),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Icon(Icons.calendar_today_rounded, size: 14, color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              _formattedDaysSummary,
+                              style: TextStyle(
+                                fontFamily: AppTypography.fontFamily,
+                                fontSize: 12,
+                                color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                              ),
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: primaryAccent.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(Spacing.radiusSm),
+                            ),
+                            child: Text(
+                              _mode.label,
+                              style: TextStyle(
+                                fontFamily: AppTypography.fontFamily,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: primaryAccent,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
@@ -555,11 +731,11 @@ class _ScheduleEditSheetState extends State<ScheduleEditSheet> {
             ),
           ),
 
-          // ── FIXED ACTION FOOTER ──
+          // Fixed Action Footer
           Container(
             padding: EdgeInsets.fromLTRB(20, 12, 20, 12 + MediaQuery.of(context).viewPadding.bottom),
             decoration: BoxDecoration(
-              color: isDark ? AppColors.darkCard : Colors.white,
+              color: isDark ? AppColors.darkCard : AppColors.lightCard,
               border: Border(
                 top: BorderSide(
                   color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
@@ -572,32 +748,32 @@ class _ScheduleEditSheetState extends State<ScheduleEditSheet> {
                 Expanded(
                   flex: 2,
                   child: SizedBox(
-                    height: 50,
+                    height: 48,
                     child: OutlinedButton(
                       style: OutlinedButton.styleFrom(
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Spacing.radiusMd)),
                         side: BorderSide(color: isDark ? AppColors.darkBorder : AppColors.lightBorder),
                       ),
                       onPressed: () => Navigator.of(context).pop(),
-                      child: const Text('Cancel'),
+                      child: const Text('Cancel', style: TextStyle(fontFamily: AppTypography.fontFamily, fontSize: 14)),
                     ),
                   ),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 10),
                 Expanded(
                   flex: 3,
                   child: SizedBox(
-                    height: 50,
+                    height: 48,
                     child: FilledButton(
                       style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.primary,
+                        backgroundColor: primaryAccent,
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Spacing.radiusMd)),
                         elevation: 0,
                       ),
                       onPressed: _submit,
                       child: Text(
                         isCreating ? 'Save Routine' : 'Update Routine',
-                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                        style: const TextStyle(fontFamily: AppTypography.fontFamily, fontSize: 14.5, fontWeight: FontWeight.w600),
                       ),
                     ),
                   ),
@@ -622,10 +798,11 @@ class _SectionTitle extends StatelessWidget {
     return Text(
       title,
       style: TextStyle(
+        fontFamily: AppTypography.fontFamily,
         color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
         fontSize: 11,
-        fontWeight: FontWeight.w700,
-        letterSpacing: 1.0,
+        fontWeight: FontWeight.w600,
+        letterSpacing: 0.8,
       ),
     );
   }
@@ -645,19 +822,20 @@ class _PresetChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final primaryAccent = isDark ? AppColors.darkPrimary : AppColors.primary;
 
     return Padding(
-      padding: const EdgeInsets.only(right: 8),
+      padding: const EdgeInsets.only(right: 6),
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(Spacing.radiusSm),
           onTap: onTap,
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
             decoration: BoxDecoration(
-              color: isDark ? AppColors.darkInputFill : const Color(0xFFF8FAFC),
-              borderRadius: BorderRadius.circular(10),
+              color: isDark ? AppColors.darkInputFill : AppColors.lightInputFill,
+              borderRadius: BorderRadius.circular(Spacing.radiusSm),
               border: Border.all(
                 color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
               ),
@@ -665,13 +843,14 @@ class _PresetChip extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(icon, size: 14, color: AppColors.primary),
-                const SizedBox(width: 6),
+                Icon(icon, size: 14, color: primaryAccent),
+                const SizedBox(width: 5),
                 Text(
                   label,
                   style: TextStyle(
+                    fontFamily: AppTypography.fontFamily,
                     fontSize: 12,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w500,
                     color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
                   ),
                 ),
@@ -700,6 +879,7 @@ class _TimePickTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final primaryAccent = isDark ? AppColors.darkPrimary : AppColors.primary;
 
     return Material(
       color: Colors.transparent,
@@ -721,10 +901,10 @@ class _TimePickTile extends StatelessWidget {
                 width: 36,
                 height: 36,
                 decoration: BoxDecoration(
-                  color: AppColors.primary.withValues(alpha: isDark ? 0.20 : 0.12),
-                  borderRadius: BorderRadius.circular(8),
+                  color: primaryAccent.withValues(alpha: isDark ? 0.20 : 0.12),
+                  borderRadius: BorderRadius.circular(Spacing.radiusSm),
                 ),
-                child: Icon(icon, color: AppColors.primary, size: 18),
+                child: Icon(icon, color: primaryAccent, size: 18),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -734,9 +914,10 @@ class _TimePickTile extends StatelessWidget {
                     Text(
                       label,
                       style: TextStyle(
+                        fontFamily: AppTypography.fontFamily,
                         fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.8,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0.6,
                         color: isDark ? AppColors.darkTextMuted : AppColors.textMuted,
                       ),
                     ),
@@ -744,10 +925,11 @@ class _TimePickTile extends StatelessWidget {
                     Text(
                       timeStr,
                       style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
+                        fontFamily: AppTypography.fontFamily,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
                         color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
-                        letterSpacing: -0.3,
+                        letterSpacing: -0.2,
                       ),
                     ),
                   ],
@@ -775,41 +957,34 @@ class _DayToggleCircle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final primaryAccent = isDark ? AppColors.darkPrimary : AppColors.primary;
 
     return GestureDetector(
       onTap: onTap,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
+        duration: const Duration(milliseconds: 160),
         width: 38,
         height: 38,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          shape: BoxShape.circle,
+          borderRadius: BorderRadius.circular(Spacing.radiusSm),
           color: isSelected
-              ? AppColors.primary
-              : (isDark ? AppColors.darkInputFill : const Color(0xFFF1F5F9)),
+              ? primaryAccent
+              : (isDark ? AppColors.darkInputFill : AppColors.lightInputFill),
           border: Border.all(
             color: isSelected
-                ? AppColors.primary
+                ? primaryAccent
                 : (isDark ? AppColors.darkBorder : AppColors.lightBorder),
           ),
-          boxShadow: isSelected
-              ? [
-                  BoxShadow(
-                    color: AppColors.primary.withValues(alpha: 0.3),
-                    blurRadius: 6,
-                    offset: const Offset(0, 2),
-                  ),
-                ]
-              : null,
         ),
         child: Text(
           label,
           style: TextStyle(
+            fontFamily: AppTypography.fontFamily,
             color: isSelected
                 ? Colors.white
                 : (isDark ? AppColors.darkTextSecondary : AppColors.textSecondary),
-            fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
+            fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
             fontSize: 13,
           ),
         ),
@@ -841,12 +1016,12 @@ class _StructuredModeTile extends StatelessWidget {
           borderRadius: BorderRadius.circular(Spacing.radiusMd),
           onTap: onTap,
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 180),
+            duration: const Duration(milliseconds: 160),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             decoration: BoxDecoration(
               color: isSelected
                   ? mode.color.withValues(alpha: isDark ? 0.16 : 0.08)
-                  : (isDark ? AppColors.darkInputFill : Colors.white),
+                  : (isDark ? AppColors.darkInputFill : AppColors.lightCard),
               borderRadius: BorderRadius.circular(Spacing.radiusMd),
               border: Border.all(
                 color: isSelected
@@ -861,8 +1036,8 @@ class _StructuredModeTile extends StatelessWidget {
                   width: 36,
                   height: 36,
                   decoration: BoxDecoration(
-                    color: mode.color.withValues(alpha: isDark ? 0.22 : 0.14),
-                    borderRadius: BorderRadius.circular(8),
+                    color: mode.color.withValues(alpha: isDark ? 0.20 : 0.12),
+                    borderRadius: BorderRadius.circular(Spacing.radiusSm),
                   ),
                   child: Icon(mode.icon, color: mode.color, size: 18),
                 ),
@@ -874,17 +1049,17 @@ class _StructuredModeTile extends StatelessWidget {
                       Text(
                         mode.label,
                         style: TextStyle(
+                          fontFamily: AppTypography.fontFamily,
                           fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          color: isSelected
-                              ? (isDark ? AppColors.darkTextPrimary : AppColors.textPrimary)
-                              : (isDark ? AppColors.darkTextSecondary : AppColors.textPrimary),
+                          fontWeight: FontWeight.w600,
+                          color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
                         ),
                       ),
                       const SizedBox(height: 1),
                       Text(
                         mode.description,
                         style: TextStyle(
+                          fontFamily: AppTypography.fontFamily,
                           fontSize: 11.5,
                           color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
                         ),
@@ -894,9 +1069,7 @@ class _StructuredModeTile extends StatelessWidget {
                 ),
                 Radio<SilenceMode>(
                   value: mode,
-                  groupValue: isSelected ? mode : null,
                   activeColor: mode.color,
-                  onChanged: (_) => onTap(),
                 ),
               ],
             ),
@@ -915,20 +1088,24 @@ class _FilterTextBtn extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final primaryAccent = isDark ? AppColors.darkPrimary : AppColors.primary;
+
     return GestureDetector(
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
         decoration: BoxDecoration(
-          color: AppColors.primary.withValues(alpha: 0.10),
-          borderRadius: BorderRadius.circular(6),
+          color: primaryAccent.withValues(alpha: 0.10),
+          borderRadius: BorderRadius.circular(4),
         ),
         child: Text(
           label,
-          style: const TextStyle(
-            color: AppColors.primary,
+          style: TextStyle(
+            fontFamily: AppTypography.fontFamily,
+            color: primaryAccent,
             fontSize: 11,
-            fontWeight: FontWeight.w700,
+            fontWeight: FontWeight.w600,
           ),
         ),
       ),

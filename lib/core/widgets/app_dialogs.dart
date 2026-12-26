@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_typography.dart';
 import '../theme/spacing.dart';
 
 /// AppConfirmationDialog: Standard modal dialog with icon, title, description, and cancel/confirm buttons.
@@ -52,11 +53,17 @@ class AppConfirmationDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final primaryAccent = isDestructive ? AppColors.error : AppColors.primary;
+    final primaryAccent = isDestructive ? AppColors.error : (isDark ? AppColors.darkPrimary : AppColors.primary);
 
     return Dialog(
       backgroundColor: isDark ? AppColors.darkCard : AppColors.lightCard,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Spacing.radiusXl)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(Spacing.radiusXl),
+        side: BorderSide(
+          color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+          width: 1,
+        ),
+      ),
       insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
       child: Padding(
         padding: const EdgeInsets.all(24),
@@ -66,21 +73,22 @@ class AppConfirmationDialog extends StatelessWidget {
           children: [
             if (icon != null) ...[
               Container(
-                width: 48,
-                height: 48,
+                width: 44,
+                height: 44,
                 decoration: BoxDecoration(
-                  color: primaryAccent.withValues(alpha: isDark ? 0.2 : 0.12),
-                  shape: BoxShape.circle,
+                  color: primaryAccent.withValues(alpha: isDark ? 0.18 : 0.10),
+                  borderRadius: BorderRadius.circular(Spacing.radiusMd),
                 ),
-                child: Icon(icon, color: primaryAccent, size: 24),
+                child: Icon(icon, color: primaryAccent, size: 22),
               ),
               const SizedBox(height: 16),
             ],
             Text(
               title,
               style: TextStyle(
-                fontSize: 19,
-                fontWeight: FontWeight.w700,
+                fontFamily: AppTypography.fontFamily,
+                fontSize: 18,
+                fontWeight: FontWeight.w600,
                 color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
                 letterSpacing: -0.2,
               ),
@@ -89,6 +97,7 @@ class AppConfirmationDialog extends StatelessWidget {
             Text(
               message,
               style: TextStyle(
+                fontFamily: AppTypography.fontFamily,
                 fontSize: 13.5,
                 height: 1.45,
                 color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
@@ -99,31 +108,38 @@ class AppConfirmationDialog extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
                 TextButton(
-                  onPressed: onCancel ?? () => Navigator.of(context).pop(),
+                  onPressed: onCancel ?? () => Navigator.of(context).pop(false),
                   style: TextButton.styleFrom(
                     foregroundColor: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Spacing.radiusSm)),
                   ),
                   child: Text(
                     cancelLabel,
-                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                    style: const TextStyle(
+                      fontFamily: AppTypography.fontFamily,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
                 ),
-                const SizedBox(width: 10),
-                ElevatedButton(
+                const SizedBox(width: 8),
+                FilledButton(
                   onPressed: onConfirm,
-                  style: ElevatedButton.styleFrom(
+                  style: FilledButton.styleFrom(
                     backgroundColor: primaryAccent,
                     foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Spacing.radiusSm)),
                     elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(Spacing.radiusMd),
-                    ),
-                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
                   ),
                   child: Text(
                     confirmLabel,
-                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                    style: const TextStyle(
+                      fontFamily: AppTypography.fontFamily,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ],
@@ -134,4 +150,3 @@ class AppConfirmationDialog extends StatelessWidget {
     );
   }
 }
-

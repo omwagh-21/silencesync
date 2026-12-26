@@ -1,86 +1,150 @@
 import 'package:flutter/material.dart';
+import '../../custom_config.dart';
 
-/// Midnight Indigo Premium Color Palette
-/// Designed for SilenceSync / QuiteTime Smart Phone Silencer.
+/// A theme-adaptive Color that can be used directly as a [Color]
+/// OR invoked as a function with [BuildContext] (e.g. `AppColors.textPrimary(context)`).
+class ThemeColor extends Color {
+  final Color darkColor;
+
+  const ThemeColor(super.value, this.darkColor);
+
+  ThemeColor.fromColors(Color lightColor, this.darkColor)
+      : super(lightColor.toARGB32());
+
+  Color call([BuildContext? context]) {
+    if (context != null && Theme.of(context).brightness == Brightness.dark) {
+      return darkColor;
+    }
+    return this;
+  }
+}
+
+/// QuiteTime Material 3 Color System – centralized via [CustomConfig].
 class AppColors {
   AppColors._();
 
   // ---------------------------------------------------------------------------
-  // MIDNIGHT INDIGO - DARK MODE (PRIMARY PALETTE)
+  // LIGHT THEME PALETTE
   // ---------------------------------------------------------------------------
-  static const Color darkBackground = Color(0xFF0B1020);      // Main background
-  static const Color darkSecondaryBg = Color(0xFF11182B);     // Secondary background
-  static const Color darkCard = Color(0xFF17213A);             // Card background
-  static const Color darkCardElevated = Color(0xFF1D2945);     // Elevated surface
-  static const Color darkElevated = Color(0xFF1D2945);         // Elevated surface alias
-  static const Color darkBorder = Color(0xFF29344D);           // Divider / border
-  static const Color darkInputFill = Color(0xFF121B30);        // Input fill
-  static const Color darkTextPrimary = Color(0xFFF8FAFC);      // Main text
-  static const Color darkTextSecondary = Color(0xFFA6B1C5);    // Secondary text
-  static const Color darkTextMuted = Color(0xFF6B7A99);        // Muted text
+  static const Color lightBackground = CustomConfig.lightBackgroundColor; // #F8FAFC
+  static const Color lightSecondaryBg = Color(0xFFF1F5F9);              // Slate 100
+  static const Color lightCard = CustomConfig.lightCardColor;             // #FFFFFF
+  static const Color lightCardElevated = CustomConfig.lightCardColor;     // #FFFFFF
+  static const Color lightBorder = Color(0xFFE2E8F0);                   // Slate 200
+  static const Color lightInputFill = Color(0xFFF1F5F9);                // Slate 100
 
   // ---------------------------------------------------------------------------
-  // MIDNIGHT INDIGO - LIGHT MODE
+  // DARK THEME PALETTE
   // ---------------------------------------------------------------------------
-  static const Color lightBackground = Color(0xFFF5F7FC);     // Main background
-  static const Color lightSecondaryBg = Color(0xFFEDF1FA);    // Secondary background
-  static const Color lightCard = Color(0xFFFFFFFF);            // Card background
-  static const Color lightCardElevated = Color(0xFFFFFFFF);    // Elevated card
-  static const Color lightBorder = Color(0xFFE5E9F2);          // Divider / border
-  static const Color lightInputFill = Color(0xFFF0F3F9);       // Input fill
-  static const Color textPrimary = Color(0xFF172033);          // Main text
-  static const Color textSecondary = Color(0xFF69758B);        // Secondary text
-  static const Color textMuted = Color(0xFF94A3B8);            // Muted text
+  static const Color darkBackground = CustomConfig.darkBackgroundColor;   // #0B1220
+  static const Color darkSecondaryBg = Color(0xFF10192B);               // Deep Slate
+  static const Color darkCard = CustomConfig.darkCardColor;               // #151F30
+  static const Color darkCardElevated = Color(0xFF1C2940);              // Elevated Navy
+  static const Color darkElevated = Color(0xFF1C2940);
+  static const Color darkBorder = Color(0xFF243248);                    // Crisp Dark Hairline
+  static const Color darkInputFill = Color(0xFF0F1829);
+  static const Color darkTextPrimary = Color(0xFFF8FAFC);
+  static const Color darkTextSecondary = Color(0xFF94A3B8);
+  static const Color darkTextMuted = Color(0xFF64748B);
 
   // ---------------------------------------------------------------------------
-  // ACCENT COLORS (Both Themes)
+  // THEME-ADAPTIVE COLORS
   // ---------------------------------------------------------------------------
-  static const Color primary = Color(0xFF7865F7);              // Primary accent (Indigo Violet)
-  static const Color primaryLight = Color(0xFFA78BFA);         // Secondary accent (Soft Violet)
-  static const Color primaryDark = Color(0xFF5B45E0);          // Deep Indigo
-  static const Color secondary = Color(0xFFA78BFA);            // Secondary accent
-  static const Color violetAccent = Color(0xFF7865F7);         // Violet accent alias
-  static const Color cyanAccent = Color(0xFF38BDF8);           // Cyan accent (Modern Tech)
-  static const Color infoBlue = Color(0xFF38BDF8);             // Info / Technology cyan
+  static const ThemeColor textPrimary = ThemeColor(0xFF0F172A, darkTextPrimary);
+  static const ThemeColor textSecondary = ThemeColor(0xFF475569, darkTextSecondary);
+  static const ThemeColor textMuted = ThemeColor(0xFF64748B, darkTextMuted);
+  static const ThemeColor mutedText = textMuted;
+
+  static final ThemeColor background = ThemeColor.fromColors(lightBackground, darkBackground);
+  static final ThemeColor primaryBackground = background;
+  static const ThemeColor secondaryBackground = ThemeColor(0xFFF1F5F9, darkSecondaryBg);
+  static final ThemeColor card = ThemeColor.fromColors(lightCard, darkCard);
+  static const ThemeColor cardElevated = ThemeColor(0xFFFFFFFF, darkCardElevated);
+  static const ThemeColor divider = ThemeColor(0xFFE2E8F0, darkBorder);
+  static const ThemeColor border = divider;
+  static const ThemeColor inputFill = ThemeColor(0xFFF1F5F9, darkInputFill);
 
   // ---------------------------------------------------------------------------
-  // SEMANTIC & STATUS COLORS
+  // BRAND & ACCENT COLORS
   // ---------------------------------------------------------------------------
-  static const Color success = Color(0xFF22C55E);              // Success green
-  static const Color accentGreen = Color(0xFF22C55E);          // Accent green alias
-  static const Color greenLight = Color(0xFFDCFCE7);           // Light green tint
-  static const Color greenDark = Color(0xFF15803D);            // Dark green
-  static const Color warning = Color(0xFFF59E0B);              // Warning amber
-  static const Color warningOrange = Color(0xFFF59E0B);        // Warning alias
-  static const Color error = Color(0xFFEF4444);                // Error red
-  static const Color errorRed = Color(0xFFEF4444);             // Error alias
+  static const Color primaryDark = CustomConfig.primaryDarkColor;
+  static const Color darkPrimary = CustomConfig.darkPrimaryColor;
+  static const Color primaryLight = CustomConfig.darkPrimaryColor;
+  static const Color secondary = CustomConfig.secondaryColor;
+  static const Color violetAccent = CustomConfig.primaryColor;
+  static const Color accentMint = CustomConfig.accentColor;
+  static const Color mintAccent = accentMint;
+  static const Color darkAccentMint = CustomConfig.darkAccentColor;
+  static const Color cyanAccent = accentMint;
+  static const Color infoBlue = CustomConfig.primaryColor;
+
+  static final ThemeColor primary = ThemeColor.fromColors(CustomConfig.primaryColor, darkPrimary);
 
   // ---------------------------------------------------------------------------
-  // FUNCTIONAL / HARDWARE SOUND MODE COLORS
+  // SEMANTIC COLORS
   // ---------------------------------------------------------------------------
-  static const Color soundNormal = Color(0xFF22C55E);          // Normal ring mode (Active / Loud / Green)
-  static const Color soundVibrate = Color(0xFF38BDF8);         // Vibrate mode (Cyan / Haptic)
-  static const Color soundSilent = Color(0xFF7865F7);          // Silent mode (Indigo Violet / Serene)
-  static const Color soundDnd = Color(0xFFEF4444);             // Do Not Disturb (Red / Strict)
+  static const Color success = CustomConfig.successColor;       // #16A34A
+  static const Color accentGreen = CustomConfig.successColor;
+  static const Color greenLight = Color(0xFFDCFCE7);
+  static const Color greenDark = Color(0xFF15803D);
+  static const Color warning = CustomConfig.warningColor;       // #D97706
+  static const Color warningOrange = CustomConfig.warningColor;
+  static const Color error = CustomConfig.errorColor;           // #DC2626
+  static const Color errorRed = CustomConfig.errorColor;
 
   // ---------------------------------------------------------------------------
-  // GRADIENTS
+  // SOUND MODE COLORS
+  // ---------------------------------------------------------------------------
+  static const Color soundNormal = CustomConfig.soundNormalColor;   // #16A34A
+  static const Color soundVibrate = CustomConfig.soundVibrateColor; // #D97706
+  static const Color soundSilent = CustomConfig.soundSilentColor;   // #DC2626
+  static const Color soundDnd = CustomConfig.soundSilentColor;      // #DC2626
+
+  static Color forSoundModeCode(String code) {
+    switch (code.toUpperCase()) {
+      case 'NORMAL':
+        return soundNormal;
+      case 'VIBRATE':
+        return soundVibrate;
+      case 'DND':
+      case 'SILENT':
+      default:
+        return soundSilent;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // GRADIENTS (kept minimal & clean)
   // ---------------------------------------------------------------------------
   static const LinearGradient primaryGradient = LinearGradient(
-    colors: [Color(0xFF7865F7), Color(0xFF5B45E0)],
+    colors: [CustomConfig.primaryColor, CustomConfig.primaryDarkColor],
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+  );
+
+  static const LinearGradient darkPrimaryGradient = LinearGradient(
+    colors: [CustomConfig.darkPrimaryColor, CustomConfig.primaryColor],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
 
   static const LinearGradient accentGlowGradient = LinearGradient(
-    colors: [Color(0xFF7865F7), Color(0xFF38BDF8)],
+    colors: [CustomConfig.accentColor, CustomConfig.primaryDarkColor],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
 
   static const LinearGradient cardGlowDark = LinearGradient(
-    colors: [Color(0xFF1D2945), Color(0xFF17213A)],
+    colors: [Color(0xFF151F30), Color(0xFF151F30)],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
+
+  static Color primaryOf(BuildContext context) => primary(context);
+  static Color primaryColor(BuildContext context) => primary(context);
+  static Color mintOf(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark ? darkAccentMint : accentMint;
+  static Color textPrimaryColor(BuildContext context) => textPrimary(context);
+  static Color textSecondaryColor(BuildContext context) => textSecondary(context);
+  static Color textMutedColor(BuildContext context) => textMuted(context);
 }

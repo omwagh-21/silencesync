@@ -183,9 +183,9 @@ class FlipToSilenceManager private constructor() : SensorEventListener {
         val targetMode = if (modeStr == "vibrate") "VIBRATE" else "SILENT"
         SoundManager.setImmediateRingerMode(ctx, targetMode)
 
-        // Provide tactile confirmation vibration (80ms)
+        // Provide stronger tactile confirmation vibration (160ms, full amplitude)
         if (vibrateFeedback) {
-            vibrateDevice(ctx, 80)
+            vibrateDevice(ctx, 160, 255)
         }
 
         // Notify Flutter UI
@@ -227,9 +227,9 @@ class FlipToSilenceManager private constructor() : SensorEventListener {
 
         prefs.edit().putBoolean(PREFS_SILENCED_BY_FLIP_ONLY, false).apply()
 
-        // Provide subtle pickup feedback (35ms)
+        // Provide clear pickup confirmation feedback (75ms)
         if (vibrateFeedback) {
-            vibrateDevice(ctx, 35)
+            vibrateDevice(ctx, 75, 200)
         }
 
         // Notify Flutter UI
@@ -239,18 +239,19 @@ class FlipToSilenceManager private constructor() : SensorEventListener {
         SilenceSyncForegroundService.updateNotification(ctx)
     }
 
-    private fun vibrateDevice(ctx: Context, durationMs: Long) {
+    private fun vibrateDevice(ctx: Context, durationMs: Long, amplitude: Int = 255) {
+        val safeAmp = amplitude.coerceIn(1, 255)
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val vibratorManager = ctx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
                 vibratorManager?.defaultVibrator?.vibrate(
-                    VibrationEffect.createOneShot(durationMs, VibrationEffect.DEFAULT_AMPLITUDE)
+                    VibrationEffect.createOneShot(durationMs, safeAmp)
                 )
             } else {
                 @Suppress("DEPRECATION")
                 val vibrator = ctx.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    vibrator?.vibrate(VibrationEffect.createOneShot(durationMs, VibrationEffect.DEFAULT_AMPLITUDE))
+                    vibrator?.vibrate(VibrationEffect.createOneShot(durationMs, safeAmp))
                 } else {
                     @Suppress("DEPRECATION")
                     vibrator?.vibrate(durationMs)
@@ -261,4 +262,5 @@ class FlipToSilenceManager private constructor() : SensorEventListener {
         }
     }
 }
+
 

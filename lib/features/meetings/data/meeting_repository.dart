@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/services/activity_service.dart';
 import '../../../core/services/sound_scheduler_service.dart';
+import '../../../custom_config.dart';
 import '../../rules/data/rule_engine_service.dart';
 import '../../rules/domain/models/active_rule.dart';
 import '../../time_rules/domain/models/time_schedule.dart';
@@ -47,26 +48,19 @@ class MeetingEventItem {
     if (diff == 1) return 'Tomorrow';
     if (diff == -1) return 'Yesterday';
 
-    const months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
-    ];
-    const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-    final weekday = weekdays[startTime.weekday - 1];
-    final month = months[startTime.month - 1];
-    return '$weekday, $month ${startTime.day}';
+    return CustomConfig.formatDate(
+      startTime,
+      pattern: CustomConfig.shortDateFormatPattern,
+    );
   }
 
   String get formattedTime {
-    final startHour = startTime.hour % 12 == 0 ? 12 : startTime.hour % 12;
-    final startMinute = startTime.minute.toString().padLeft(2, '0');
-    final startPeriod = startTime.hour >= 12 ? 'PM' : 'AM';
-
-    final endHour = endTime.hour % 12 == 0 ? 12 : endTime.hour % 12;
-    final endMinute = endTime.minute.toString().padLeft(2, '0');
-    final endPeriod = endTime.hour >= 12 ? 'PM' : 'AM';
-
-    return '$startHour:$startMinute $startPeriod – $endHour:$endMinute $endPeriod';
+    return CustomConfig.formatTimeRange(
+      startTime.hour,
+      startTime.minute,
+      endTime.hour,
+      endTime.minute,
+    );
   }
 
   String get relativeLabel {
@@ -198,8 +192,16 @@ class MeetingRepository extends ChangeNotifier {
       if (jsonStr != null && jsonStr.isNotEmpty) {
         final List<dynamic> list = jsonDecode(jsonStr);
         _meetings = list.map((e) => MeetingEventItem.fromJson(e as Map<String, dynamic>)).toList();
+        // Ensure sample meeting meet_default is OFF by default
+        final sampleIdx = _meetings.indexWhere((m) => m.id == 'meet_default');
+        final sampleMigrated = prefs.getBool('silencesync_sample_meeting_off_migrated_v3') ?? false;
+        if (sampleIdx != -1 && !sampleMigrated) {
+          _meetings[sampleIdx] = _meetings[sampleIdx].copyWith(isEnabled: false);
+          await prefs.setBool('silencesync_sample_meeting_off_migrated_v3', true);
+          await _persist();
+        }
       } else {
-        // Initial sample meeting
+        // Initial sample meeting - OFF by default
         final now = DateTime.now();
         _meetings = [
           MeetingEventItem(
@@ -210,7 +212,7 @@ class MeetingRepository extends ChangeNotifier {
             startTime: now.add(const Duration(minutes: 30)),
             endTime: now.add(const Duration(minutes: 90)),
             isBusy: true,
-            isEnabled: true,
+            isEnabled: false,
             silenceMode: SilenceMode.silent,
           ),
         ];
@@ -262,8 +264,14 @@ class MeetingRepository extends ChangeNotifier {
           ),
         );
         await _activityService.logActivity(
-          title: 'Meeting Silence: ${active.title}',
-          subtitle: 'Active meeting started. Phone silenced (${active.silenceMode.label}).',
+          title: CustomConfig.formatMessage(
+            CustomConfig.notifMeetingStartedTitle,
+            {'title': active.title},
+          ),
+          subtitle: CustomConfig.formatMessage(
+            CustomConfig.notifMeetingStartedBody,
+            {'mode': active.silenceMode.label},
+          ),
           type: ActivityType.meeting,
           statusLabel: active.silenceMode.label.toUpperCase(),
         );
@@ -274,8 +282,8 @@ class MeetingRepository extends ChangeNotifier {
         await RuleEngineService().removeRule(_currentlyActiveMeetingId!);
         _currentlyActiveMeetingId = null;
         await _activityService.logActivity(
-          title: 'Meeting Concluded',
-          subtitle: 'Meeting finished. Re-evaluating sound rules.',
+          title: CustomConfig.notifMeetingEndedTitle,
+          subtitle: CustomConfig.notifMeetingEndedBody,
           type: ActivityType.meeting,
           statusLabel: 'CONCLUDED',
         );

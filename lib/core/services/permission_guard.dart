@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../custom_config.dart';
 import '../theme/app_colors.dart';
 import 'sound_scheduler_service.dart';
 
@@ -26,7 +27,7 @@ class PermissionGuard {
       builder: (ctx) => AlertDialog(
         backgroundColor: isDark ? AppColors.darkCard : Colors.white,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(22),
+          borderRadius: BorderRadius.circular(16),
           side: BorderSide(
             color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
           ),
@@ -74,11 +75,11 @@ class PermissionGuard {
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.info_outline_rounded, size: 16, color: AppColors.primary),
+                  Icon(Icons.info_outline_rounded, size: 16, color: AppColors.primary),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Tap "Grant Access" and allow SilentSync in Android Settings.',
+                      'Tap "Grant Access" and allow ${CustomConfig.appName} in Android Settings.',
                       style: TextStyle(
                         fontSize: 11.5,
                         color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
@@ -170,7 +171,7 @@ class PermissionGuard {
             ),
           ),
           content: Text(
-            'To automatically detect when you enter or leave "$zoneName" and adjust sound profiles accordingly, SilentSync requires Location permission.',
+            'To automatically detect when you enter or leave "$zoneName" and adjust sound profiles accordingly, QuiteTime requires Location permission.',
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 13.5,
@@ -186,7 +187,7 @@ class PermissionGuard {
             FilledButton(
               style: FilledButton.styleFrom(
                 backgroundColor: AppColors.accentGreen,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
               ),
               onPressed: () => Navigator.of(ctx).pop(true),
               child: const Text('Allow Location', style: TextStyle(fontWeight: FontWeight.w700)),
@@ -211,7 +212,7 @@ class PermissionGuard {
         context: context,
         builder: (ctx) => AlertDialog(
           backgroundColor: isDark ? AppColors.darkCard : Colors.white,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: const Text('Turn On Device Location (GPS)'),
           content: Text(
             'Your device Location service is disabled. Geofence quiet zones for "$zoneName" cannot be triggered while GPS is off.',
@@ -251,7 +252,7 @@ class PermissionGuard {
       builder: (ctx) => AlertDialog(
         backgroundColor: isDark ? AppColors.darkCard : Colors.white,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(22),
+          borderRadius: BorderRadius.circular(16),
           side: BorderSide(
             color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
           ),
@@ -260,12 +261,12 @@ class PermissionGuard {
           width: 52,
           height: 52,
           decoration: BoxDecoration(
-            color: AppColors.violetAccent.withValues(alpha: 0.15),
+            color: AppColors.primary.withValues(alpha: 0.15),
             shape: BoxShape.circle,
           ),
-          child: const Icon(
+          child: Icon(
             Icons.calendar_month_rounded,
-            color: AppColors.violetAccent,
+            color: AppColors.primary,
             size: 28,
           ),
         ),
@@ -279,7 +280,7 @@ class PermissionGuard {
           ),
         ),
         content: Text(
-          'To automatically silence your phone during calendar meetings, exams, and classes, SilentSync requires permission to read your device calendar.',
+          'To automatically silence your phone during calendar meetings, exams, and classes, ${CustomConfig.appName} requires permission to read your device calendar.',
           textAlign: TextAlign.center,
           style: TextStyle(
             fontSize: 13.5,
@@ -294,8 +295,8 @@ class PermissionGuard {
           ),
           FilledButton(
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.violetAccent,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              backgroundColor: AppColors.primary,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
             ),
             onPressed: () => Navigator.of(ctx).pop(true),
             child: const Text('Allow Calendar', style: TextStyle(fontWeight: FontWeight.w700)),
@@ -307,6 +308,224 @@ class PermissionGuard {
     if (proceed == true) {
       await _soundService.requestCalendarPermission();
       return true;
+    }
+    return false;
+  }
+
+  /// Verifies Contacts permission when importing or choosing VIP emergency contacts.
+  static Future<bool> checkAndPromptContacts(BuildContext context) async {
+    final hasContacts = await _soundService.isContactsPermissionGranted();
+    if (hasContacts) return true;
+
+    if (!context.mounted) return false;
+
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    const red = Color(0xFFE11D48);
+
+    final proceed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: isDark ? AppColors.darkCard : Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(
+            color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+          ),
+        ),
+        icon: Container(
+          width: 52,
+          height: 52,
+          decoration: BoxDecoration(
+            color: red.withValues(alpha: 0.15),
+            shape: BoxShape.circle,
+          ),
+          child: const Icon(
+            Icons.contacts_rounded,
+            color: red,
+            size: 28,
+          ),
+        ),
+        title: Text(
+          'Contacts Access Required',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+            color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+          ),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '${CustomConfig.appName} needs permission to read your contacts so you can select VIP contacts (family, doctors) whose calls can ring through silent mode.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 13.5,
+                height: 1.45,
+                color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+              ),
+            ),
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: isDark ? AppColors.darkInputFill : const Color(0xFFF1F5F9),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.privacy_tip_outlined, size: 16, color: red),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Your contacts stay strictly on your phone and are never uploaded.',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(
+              'Not Now',
+              style: TextStyle(
+                color: isDark ? AppColors.darkTextSecondary : AppColors.textMuted,
+              ),
+            ),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: red,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Allow Contacts', style: TextStyle(fontWeight: FontWeight.w700)),
+          ),
+        ],
+      ),
+    );
+
+    if (proceed == true) {
+      final granted = await _soundService.requestContactsPermission();
+      return granted;
+    }
+    return false;
+  }
+
+  /// Verifies Phone State / Call Log permission when enabling repeated call emergency bypass.
+  static Future<bool> checkAndPromptPhoneState(BuildContext context) async {
+    final hasPhoneState = await _soundService.isPhoneStatePermissionGranted();
+    if (hasPhoneState) return true;
+
+    if (!context.mounted) return false;
+
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    const red = Color(0xFFE11D48);
+
+    final proceed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: isDark ? AppColors.darkCard : Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(
+            color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+          ),
+        ),
+        icon: Container(
+          width: 52,
+          height: 52,
+          decoration: BoxDecoration(
+            color: red.withValues(alpha: 0.15),
+            shape: BoxShape.circle,
+          ),
+          child: const Icon(
+            Icons.phone_in_talk_rounded,
+            color: red,
+            size: 28,
+          ),
+        ),
+        title: Text(
+          'Phone Calls Access Required',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+            color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+          ),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'To detect when someone calls multiple times in an emergency and alert you through silent mode, QuiteTime requires Phone Calls permission.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 13.5,
+                height: 1.45,
+                color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+              ),
+            ),
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: isDark ? AppColors.darkInputFill : const Color(0xFFF1F5F9),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.shield_outlined, size: 16, color: red),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Used solely to detect repeated incoming calls from the same caller.',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(
+              'Not Now',
+              style: TextStyle(
+                color: isDark ? AppColors.darkTextSecondary : AppColors.textMuted,
+              ),
+            ),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: red,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Allow Access', style: TextStyle(fontWeight: FontWeight.w700)),
+          ),
+        ],
+      ),
+    );
+
+    if (proceed == true) {
+      final granted = await _soundService.requestPhoneStatePermission();
+      return granted;
     }
     return false;
   }

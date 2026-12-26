@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_typography.dart';
+import '../theme/spacing.dart';
 import '../../features/auth/presentation/login_screen.dart';
 import '../../features/auth/data/auth_repository.dart';
 
@@ -13,6 +15,7 @@ Future<bool> showGuestLoginPrompt(
   String? description,
 }) async {
   final isDark = Theme.of(context).brightness == Brightness.dark;
+  final primaryAccent = isDark ? AppColors.darkPrimary : AppColors.primary;
 
   final result = await showDialog<bool>(
     context: context,
@@ -24,17 +27,17 @@ Future<bool> showGuestLoginPrompt(
         child: Container(
           constraints: const BoxConstraints(maxWidth: 400),
           decoration: BoxDecoration(
-            color: isDark ? AppColors.darkCard : Colors.white,
-            borderRadius: BorderRadius.circular(24),
+            color: isDark ? AppColors.darkCard : AppColors.lightCard,
+            borderRadius: BorderRadius.circular(Spacing.radiusXl),
             border: Border.all(
               color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
-              width: 1.2,
+              width: 1,
             ),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withValues(alpha: isDark ? 0.45 : 0.12),
-                blurRadius: 28,
-                offset: const Offset(0, 10),
+                color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.08),
+                blurRadius: 20,
+                offset: const Offset(0, 8),
               ),
             ],
           ),
@@ -44,41 +47,39 @@ Future<bool> showGuestLoginPrompt(
             children: [
               // Icon Badge
               Container(
-                width: 58,
-                height: 58,
+                width: 52,
+                height: 52,
                 decoration: BoxDecoration(
-                  color: AppColors.primary.withValues(alpha: isDark ? 0.22 : 0.12),
+                  color: primaryAccent.withValues(alpha: isDark ? 0.18 : 0.10),
                   shape: BoxShape.circle,
-                  border: Border.all(
-                    color: AppColors.primary.withValues(alpha: 0.3),
-                    width: 1.5,
-                  ),
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.lock_person_rounded,
-                  color: AppColors.primary,
-                  size: 28,
+                  color: primaryAccent,
+                  size: 26,
                 ),
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 16),
 
               // Title
               Text(
-                'Log In Required',
+                'Sign In Required',
                 style: TextStyle(
+                  fontFamily: AppTypography.fontFamily,
                   color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.3,
+                  fontSize: 19,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: -0.2,
                 ),
                 textAlign: TextAlign.center,
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
 
               // Subtitle / Prompt
               Text(
-                'Guest access is limited to Schedules and Meetings. Please log in or sign up to use $moduleName.',
+                'Guest access includes Home, Schedules, and Meetings. Please sign in or register to unlock $moduleName.',
                 style: TextStyle(
+                  fontFamily: AppTypography.fontFamily,
                   color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
                   fontSize: 13.5,
                   height: 1.45,
@@ -91,39 +92,39 @@ Future<bool> showGuestLoginPrompt(
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                 decoration: BoxDecoration(
-                  color: isDark ? AppColors.darkBackground : const Color(0xFFF8FAFC),
-                  borderRadius: BorderRadius.circular(14),
+                  color: isDark ? AppColors.darkBackground : AppColors.lightSecondaryBg,
+                  borderRadius: BorderRadius.circular(Spacing.radiusMd),
                   border: Border.all(
-                    color: isDark ? AppColors.darkBorder : const Color(0xFFE2E8F0),
+                    color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
                   ),
                 ),
                 child: Column(
                   children: [
-                    _FeatureScopeRow(
+                    const _FeatureScopeRow(
                       icon: Icons.check_circle_rounded,
-                      color: AppColors.accentGreen,
+                      color: AppColors.success,
                       label: 'Schedules & Quiet Routines',
-                      status: 'Guest Allowed',
+                      status: 'Guest Active',
                     ),
-                    const SizedBox(height: 6),
-                    _FeatureScopeRow(
+                    const SizedBox(height: 8),
+                    const _FeatureScopeRow(
                       icon: Icons.check_circle_rounded,
-                      color: AppColors.accentGreen,
+                      color: AppColors.success,
                       label: 'Calendar Meetings Sync',
-                      status: 'Guest Allowed',
+                      status: 'Guest Active',
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 8),
                     _FeatureScopeRow(
                       icon: Icons.lock_rounded,
-                      color: const Color(0xFFE11D48),
+                      color: AppColors.error,
                       label: moduleName,
-                      status: 'Log In to Use',
+                      status: 'Sign In Required',
                       isLocked: true,
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: 22),
+              const SizedBox(height: 20),
 
               // Action Buttons
               Row(
@@ -136,34 +137,42 @@ Future<bool> showGuestLoginPrompt(
                           color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
                         ),
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
+                          borderRadius: BorderRadius.circular(Spacing.radiusMd),
                         ),
-                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
                       ),
                       onPressed: () => Navigator.pop(ctx, false),
                       child: const Text(
                         'Not Now',
-                        style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
+                        style: TextStyle(
+                          fontFamily: AppTypography.fontFamily,
+                          fontWeight: FontWeight.w500,
+                          fontSize: 14,
+                        ),
                       ),
                     ),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: FilledButton.icon(
                       style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.primary,
+                        backgroundColor: primaryAccent,
                         foregroundColor: Colors.white,
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
+                          borderRadius: BorderRadius.circular(Spacing.radiusMd),
                         ),
-                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
                         elevation: 0,
                       ),
                       onPressed: () => Navigator.pop(ctx, true),
                       icon: const Icon(Icons.login_rounded, size: 16),
                       label: const Text(
-                        'Log In',
-                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+                        'Sign In',
+                        style: TextStyle(
+                          fontFamily: AppTypography.fontFamily,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 14,
+                        ),
                       ),
                     ),
                   ),
@@ -209,14 +218,15 @@ class _FeatureScopeRow extends StatelessWidget {
 
     return Row(
       children: [
-        Icon(icon, size: 16, color: color),
+        Icon(icon, size: 15, color: color),
         const SizedBox(width: 8),
         Expanded(
           child: Text(
             label,
             style: TextStyle(
+              fontFamily: AppTypography.fontFamily,
               fontSize: 12,
-              fontWeight: isLocked ? FontWeight.w700 : FontWeight.w500,
+              fontWeight: isLocked ? FontWeight.w600 : FontWeight.w400,
               color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
             ),
             overflow: TextOverflow.ellipsis,
@@ -226,13 +236,14 @@ class _FeatureScopeRow extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
           decoration: BoxDecoration(
             color: color.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(6),
+            borderRadius: BorderRadius.circular(Spacing.radiusSm),
           ),
           child: Text(
             status,
             style: TextStyle(
+              fontFamily: AppTypography.fontFamily,
               fontSize: 10,
-              fontWeight: FontWeight.w700,
+              fontWeight: FontWeight.w600,
               color: color,
             ),
           ),
@@ -241,4 +252,3 @@ class _FeatureScopeRow extends StatelessWidget {
     );
   }
 }
-

@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/services/activity_service.dart';
 import '../../../core/services/sound_scheduler_service.dart';
+import '../../../custom_config.dart';
 import '../../rules/data/rule_engine_service.dart';
 import '../../rules/domain/models/active_rule.dart';
 import '../domain/models/time_schedule.dart';
@@ -68,15 +69,18 @@ class ScheduleRepository extends ChangeNotifier {
       if (_nativeState.activeId != null && _nativeState.activeId!.isNotEmpty) {
         final title = _nativeState.activeTitle ?? 'Routine';
         await ActivityService.instance.logActivity(
-          title: 'Routine Started: $title',
-          subtitle: 'Active quiet window started. Phone silenced.',
+          title: CustomConfig.formatMessage(
+            CustomConfig.notifRoutineStartedTitle,
+            {'title': title},
+          ),
+          subtitle: CustomConfig.notifRoutineStartedBody,
           type: ActivityType.schedule,
           statusLabel: 'ACTIVE',
         );
       } else if (oldActiveId != null && oldActiveId.isNotEmpty) {
         await ActivityService.instance.logActivity(
-          title: 'Routine Completed',
-          subtitle: 'Scheduled quiet time ended. Phone ringer restored.',
+          title: CustomConfig.notifRoutineCompletedTitle,
+          subtitle: CustomConfig.notifRoutineCompletedBody,
           type: ActivityType.schedule,
           statusLabel: 'RESTORED',
         );
@@ -143,6 +147,14 @@ class ScheduleRepository extends ChangeNotifier {
           _schedules.removeWhere((s) => s.id == 'routine_sleep');
           await _persist();
         }
+        // Ensure sample schedule routine_focus defaults to OFF
+        final sampleIdx = _schedules.indexWhere((s) => s.id == 'routine_focus');
+        final sampleMigrated = prefs.getBool('silencesync_sample_schedule_off_migrated_v3') ?? false;
+        if (sampleIdx != -1 && !sampleMigrated) {
+          _schedules[sampleIdx] = _schedules[sampleIdx].copyWith(isEnabled: false);
+          await prefs.setBool('silencesync_sample_schedule_off_migrated_v3', true);
+          await _persist();
+        }
       } catch (e) {
         debugPrint('Error parsing stored schedules: $e');
         _schedules = _defaultSchedules();
@@ -165,7 +177,7 @@ class ScheduleRepository extends ChangeNotifier {
         endMinute: 0,
         repeatDays: const [1, 2, 3, 4, 5], // Mon - Fri
         mode: SilenceMode.silent,
-        isEnabled: true,
+        isEnabled: false,
         iconCode: 1, // Work icon
         createdAt: DateTime.now().subtract(const Duration(days: 2)),
       ),
@@ -319,8 +331,8 @@ class ScheduleRepository extends ChangeNotifier {
     await _service.restoreSound();
     await refreshState();
     await ActivityService.instance.logActivity(
-      title: 'Normal Sound Restored',
-      subtitle: 'Phone ringer volume and notifications set to Normal.',
+      title: CustomConfig.notifSoundRestoredTitle,
+      subtitle: CustomConfig.notifSoundRestoredBody,
       type: ActivityType.sound,
       statusLabel: 'NORMAL',
     );
@@ -334,8 +346,14 @@ class ScheduleRepository extends ChangeNotifier {
     await _service.setRingerMode(mode);
     await refreshState();
     await ActivityService.instance.logActivity(
-      title: 'Sound Mode: ${mode.label}',
-      subtitle: 'Device ringer set to ${mode.label} mode.',
+      title: CustomConfig.formatMessage(
+        CustomConfig.notifSoundModeChangedTitle,
+        {'mode': mode.label},
+      ),
+      subtitle: CustomConfig.formatMessage(
+        CustomConfig.notifSoundModeChangedBody,
+        {'mode': mode.label},
+      ),
       type: ActivityType.sound,
       statusLabel: mode.label.toUpperCase(),
     );

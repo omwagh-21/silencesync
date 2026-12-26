@@ -167,5 +167,97 @@ void main() {
       await engine.setFlipToSilence(false);
       expect(engine.flipRule, isNull);
     });
+
+    test('MutedContact model serialization, deserialization, and initials', () {
+      final contact = MutedContact(
+        id: 'mute_123',
+        name: 'Spam Telemarketer',
+        phoneNumber: '+1 (555) 012-3456',
+        isEnabled: true,
+        addedAt: DateTime(2026, 11, 7, 10, 0),
+      );
+
+      expect(contact.initials, equals('ST'));
+      final json = contact.toJson();
+      final restored = MutedContact.fromJson(json);
+
+      expect(restored.id, equals('mute_123'));
+      expect(restored.name, equals('Spam Telemarketer'));
+      expect(restored.phoneNumber, equals('+1 (555) 012-3456'));
+      expect(restored.isEnabled, isTrue);
+      expect(restored.addedAt, equals(contact.addedAt));
+    });
+
+    test('Muted Contacts management: add, toggle, delete, and settings', () async {
+      final repo = EmergencyCallsRepository();
+      await repo.initialize();
+
+      expect(repo.mutedContactsEnabled, isTrue);
+      expect(repo.muteMessagesFromMutedContacts, isTrue);
+
+      await repo.setMutedContactsEnabled(false);
+      expect(repo.mutedContactsEnabled, isFalse);
+
+      await repo.setMuteMessagesFromMutedContacts(false);
+      expect(repo.muteMessagesFromMutedContacts, isFalse);
+
+      // Re-enable
+      await repo.setMutedContactsEnabled(true);
+      await repo.setMuteMessagesFromMutedContacts(true);
+
+      // Add contact
+      await repo.addMutedContact(
+        name: 'Noisy Caller',
+        phoneNumber: '+91 99999 88888',
+      );
+      expect(repo.mutedContacts.any((c) => c.name == 'Noisy Caller'), isTrue);
+      final added = repo.mutedContacts.firstWhere((c) => c.name == 'Noisy Caller');
+
+      // Matching check
+      final match = repo.findMatchingMutedContact('9999988888');
+      expect(match, isNotNull);
+      expect(match!.name, equals('Noisy Caller'));
+
+      // Toggle off individual contact
+      await repo.toggleMutedContact(added.id, false);
+      expect(repo.findMatchingMutedContact('9999988888'), isNull);
+
+      // Toggle back on
+      await repo.toggleMutedContact(added.id, true);
+      expect(repo.findMatchingMutedContact('9999988888'), isNotNull);
+
+      // Delete contact
+      await repo.deleteMutedContact(added.id);
+      expect(repo.findMatchingMutedContact('9999988888'), isNull);
+      expect(repo.mutedContacts.any((c) => c.id == added.id), isFalse);
+    });
+
+    test('Incoming call from muted contact returns MUTED_CONTACT_SILENCED and prevents override', () async {
+      final repo = EmergencyCallsRepository();
+      await repo.initialize();
+      final engine = RuleEngineService();
+      await engine.initialize();
+      await engine.clearEmergencyOverride();
+
+      // Configure repeat calls enabled with threshold 2
+      repo.setRepeatCallsEnabled(true);
+      repo.setRequiredCallCount(2);
+
+      // Add a muted contact
+      await repo.addMutedContact(
+        name: 'Annoying Stalker',
+        phoneNumber: '9123400000',
+      );
+
+      // Process call from muted contact
+      final res1 = await repo.processIncomingCall('9123400000');
+      expect(res1, equals('MUTED_CONTACT_SILENCED'));
+      expect(engine.emergencyOverride, isNull);
+
+      // Second call within window must STILL be silenced and NOT trigger repeat override
+      final res2 = await repo.processIncomingCall('9123400000');
+      expect(res2, equals('MUTED_CONTACT_SILENCED'));
+      expect(engine.emergencyOverride, isNull);
+    });
   });
 }
