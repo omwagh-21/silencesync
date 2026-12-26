@@ -5,6 +5,7 @@ import '../../../core/theme/app_typography.dart';
 import '../../../core/theme/spacing.dart';
 import '../../../custom_config.dart';
 import '../../home/presentation/home_page.dart';
+import '../data/auth_link_service.dart';
 import '../data/auth_repository.dart';
 import 'forgot_password_dialog.dart';
 import 'widgets/user_agreement_dialog.dart';
@@ -42,10 +43,12 @@ class _LoginScreenState extends State<LoginScreen> {
   // Countdown timer for resending verification email
   int _resendCountdown = 0;
   Timer? _countdownTimer;
+  StreamSubscription<String>? _authLinkSubscription;
 
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
   final _emailController = TextEditingController();
+  final _verificationLinkController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
 
@@ -58,14 +61,78 @@ class _LoginScreenState extends State<LoginScreen> {
       if (_authRepo.suspendedEmail != null && _authRepo.suspendedEmail!.isNotEmpty) {
         _emailController.text = _authRepo.suspendedEmail!;
       }
+    } else {
+      final pending = _authRepo.pendingRegistration;
+      if (pending != null && !pending.isExpired) {
+        _isSignUp = true;
+        _nameController.text = pending.name;
+        _emailController.text = pending.email;
+        _signUpStage = pending.alreadyVerified
+            ? SignUpStage.setPassword
+            : SignUpStage.awaitingVerification;
+        if (pending.alreadyVerified) {
+          _successMessage = 'Email verified! Please set your new password.';
+        }
+      }
+    }
+    _initIncomingAuthLinks();
+  }
+
+  Future<void> _initIncomingAuthLinks() async {
+    _authLinkSubscription =
+        AuthLinkService.instance.linkStream.listen(_handleIncomingEmailLink);
+    final initialLink = await AuthLinkService.instance.getInitialLink();
+    if (initialLink != null && mounted) {
+      await _handleIncomingEmailLink(initialLink);
+    }
+  }
+
+  Future<void> _handleIncomingEmailLink(String link) async {
+    if (!mounted || !_authRepo.isEmailVerificationLink(link)) return;
+    setState(() {
+      _isSignUp = true;
+      _signUpStage = SignUpStage.awaitingVerification;
+      _isCheckingVerification = true;
+      _errorMessage = null;
+      _successMessage = null;
+    });
+
+    try {
+      final verified = await _authRepo.verifyEmailLink(
+        link: link,
+        email: _emailController.text.trim(),
+      );
+      if (!mounted) return;
+      final pending = _authRepo.pendingRegistration;
+      if (pending != null) {
+        _nameController.text = pending.name;
+        _emailController.text = pending.email;
+      }
+      if (verified) {
+        _verificationLinkController.clear();
+        setState(() {
+          _isCheckingVerification = false;
+          _signUpStage = SignUpStage.setPassword;
+          _successMessage = 'Email verified! Please set your new password.';
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _isCheckingVerification = false;
+          _errorMessage = e.toString();
+        });
+      }
     }
   }
 
   @override
   void dispose() {
+    _authLinkSubscription?.cancel();
     _countdownTimer?.cancel();
     _nameController.dispose();
     _emailController.dispose();
+    _verificationLinkController.dispose();
     _passwordController.dispose();
     _confirmPasswordController.dispose();
     super.dispose();
@@ -157,18 +224,27 @@ class _LoginScreenState extends State<LoginScreen> {
           ? _nameController.text.trim()
           : _emailController.text.split('@').first;
 
-      await _authRepo.initiateRegistration(
+      final pending = await _authRepo.initiateRegistration(
         name: name,
         email: _emailController.text,
       );
 
-      _startResendCountdown();
+      if (!mounted) return;
 
-      if (mounted) {
+      if (pending.alreadyVerified) {
+        setState(() {
+          _isLoading = false;
+          _signUpStage = SignUpStage.setPassword;
+          _successMessage = 'Email already verified! Please set your new password.';
+        });
+      } else {
+        _startResendCountdown();
         setState(() {
           _isLoading = false;
           _signUpStage = SignUpStage.awaitingVerification;
-          _successMessage = 'Verification link sent to ${_emailController.text.trim()}';
+          _successMessage = pending.linkRecentlySent
+              ? 'A verification link was recently sent to ${_emailController.text.trim()}. Please check your inbox or wait to resend.'
+              : 'Verification link sent to ${_emailController.text.trim()}';
         });
       }
     } catch (e) {
@@ -192,12 +268,21 @@ class _LoginScreenState extends State<LoginScreen> {
     });
 
     try {
-      await _authRepo.resendVerificationEmail();
-      _startResendCountdown();
-      if (mounted) {
+      final pending = await _authRepo.resendVerificationEmail();
+      if (!mounted) return;
+      if (pending.alreadyVerified) {
         setState(() {
           _isResendingEmail = false;
-          _successMessage = 'Verification email resent successfully!';
+          _signUpStage = SignUpStage.setPassword;
+          _successMessage = 'Email already verified! Please set your new password.';
+        });
+      } else {
+        _startResendCountdown();
+        setState(() {
+          _isResendingEmail = false;
+          _successMessage = pending.linkRecentlySent
+              ? 'A verification link was recently sent. Please check your inbox or wait a moment.'
+              : 'Verification email resent successfully!';
         });
       }
     } catch (e) {
@@ -215,25 +300,30 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() {
       _isCheckingVerification = true;
       _errorMessage = null;
+      _successMessage = null;
     });
 
     try {
-      final isVerified = await _authRepo.checkEmailVerified();
+      final pastedLink = _verificationLinkController.text.trim();
+      final isVerified = pastedLink.isNotEmpty
+          ? await _authRepo.verifyEmailLink(
+              link: pastedLink,
+              email: _emailController.text.trim(),
+            )
+          : await _authRepo.checkEmailVerified();
+      if (!mounted) return;
       if (isVerified) {
-        if (mounted) {
-          setState(() {
-            _isCheckingVerification = false;
-            _signUpStage = SignUpStage.setPassword;
-            _successMessage = 'Email verified! Please set your new password.';
-          });
-        }
+        _verificationLinkController.clear();
+        setState(() {
+          _isCheckingVerification = false;
+          _signUpStage = SignUpStage.setPassword;
+          _successMessage = 'Email verified! Please set your new password.';
+        });
       } else {
-        if (mounted) {
-          setState(() {
-            _isCheckingVerification = false;
-            _errorMessage = 'Email not yet verified. Please tap the verification link in your inbox or tap "Resend Email".';
-          });
-        }
+        setState(() {
+          _isCheckingVerification = false;
+          _errorMessage = 'Email not yet verified. Open the verification link from your inbox, or paste it above and tap "I\'ve Verified Email".';
+        });
       }
     } catch (e) {
       if (mounted) {
@@ -921,7 +1011,7 @@ class _LoginScreenState extends State<LoginScreen> {
         ),
         const SizedBox(height: Spacing.sm + 4),
         Text(
-          'Please open the link sent to your inbox. Once verified, tap below to set your password.',
+          'Open the link sent to your inbox to verify. If it opened in a browser, paste it below and tap continue.',
           textAlign: TextAlign.center,
           style: TextStyle(
             fontFamily: AppTypography.fontFamily,
@@ -930,7 +1020,24 @@ class _LoginScreenState extends State<LoginScreen> {
             height: 1.4,
           ),
         ),
-        const SizedBox(height: Spacing.lg),
+        const SizedBox(height: Spacing.md),
+
+        TextField(
+          key: const Key('verification_link_field'),
+          controller: _verificationLinkController,
+          keyboardType: TextInputType.url,
+          style: TextStyle(
+            fontFamily: AppTypography.fontFamily,
+            color: textPrimary,
+            fontSize: 13,
+          ),
+          decoration: InputDecoration(
+            hintText: 'Paste verification link (if opened in browser)',
+            prefixIcon: Icon(Icons.link_rounded, color: textMuted, size: 19),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          ),
+        ),
+        const SizedBox(height: Spacing.md),
 
         FilledButton.icon(
           style: FilledButton.styleFrom(
@@ -992,7 +1099,10 @@ class _LoginScreenState extends State<LoginScreen> {
 
         Center(
           child: TextButton.icon(
-            onPressed: () {
+            onPressed: () async {
+              await _authRepo.cancelPendingRegistration();
+              if (!mounted) return;
+              _verificationLinkController.clear();
               setState(() {
                 _signUpStage = SignUpStage.inputDetails;
                 _errorMessage = null;

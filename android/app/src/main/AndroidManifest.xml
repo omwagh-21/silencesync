@@ -46,6 +46,20 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- Firebase email verification link handler -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
+                    android:host="silencesync-39942.firebaseapp.com"
+                    android:pathPrefix="/finishSignUp" />
+                <data
+                    android:scheme="https"
+                    android:host="silencesync-39942.firebaseapp.com"
+                    android:pathPrefix="/__/" />
+            </intent-filter>
         </activity>
 
         <!-- Silence Alarm & Action Receiver -->

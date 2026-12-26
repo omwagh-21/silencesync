@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -10,15 +11,103 @@ import '../../../core/widgets/profile_avatar.dart';
 import '../../../firebase_options.dart';
 import '../domain/models/user_model.dart';
 
+/// Lifecycle states for a pending email-link registration.
+/// No password is ever stored while in either state.
+enum PendingRegistrationStatus {
+  pendingVerification,
+  verifiedAwaitingPassword,
+}
+
+/// Optional callback allowing callers to verify whether an email belongs to an
+/// eligible/saved user (e.g. from a Firestore allowlist or backend API).
+typedef EmailEligibilityChecker = Future<bool> Function(String normalizedEmail);
+
+/// Temporary registration record persisted locally (without any password) until
+/// the user verifies their email link and creates their own password.
 class PendingRegistrationInfo {
   final String name;
   final String email;
-  final String samplePassword;
+  final PendingRegistrationStatus status;
+  final DateTime createdAt;
+  final DateTime expiresAt;
+  final DateTime? linkSentAt;
+  final bool linkRecentlySent;
 
   const PendingRegistrationInfo({
     required this.name,
     required this.email,
-    required this.samplePassword,
+    this.status = PendingRegistrationStatus.pendingVerification,
+    required this.createdAt,
+    required this.expiresAt,
+    this.linkSentAt,
+    this.linkRecentlySent = false,
+  });
+
+  bool get alreadyVerified =>
+      status == PendingRegistrationStatus.verifiedAwaitingPassword;
+
+  bool get isExpired => DateTime.now().isAfter(expiresAt);
+
+  PendingRegistrationInfo copyWith({
+    String? name,
+    String? email,
+    PendingRegistrationStatus? status,
+    DateTime? createdAt,
+    DateTime? expiresAt,
+    DateTime? linkSentAt,
+    bool? linkRecentlySent,
+  }) {
+    return PendingRegistrationInfo(
+      name: name ?? this.name,
+      email: email ?? this.email,
+      status: status ?? this.status,
+      createdAt: createdAt ?? this.createdAt,
+      expiresAt: expiresAt ?? this.expiresAt,
+      linkSentAt: linkSentAt ?? this.linkSentAt,
+      linkRecentlySent: linkRecentlySent ?? this.linkRecentlySent,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        'email': email,
+        'status': status.name,
+        'createdAt': createdAt.toIso8601String(),
+        'expiresAt': expiresAt.toIso8601String(),
+        'linkSentAt': linkSentAt?.toIso8601String(),
+      };
+
+  factory PendingRegistrationInfo.fromJson(Map<String, dynamic> json) {
+    final statusName = json['status'] as String?;
+    final status = PendingRegistrationStatus.values.firstWhere(
+      (s) => s.name == statusName,
+      orElse: () => PendingRegistrationStatus.pendingVerification,
+    );
+    final createdAt = DateTime.tryParse(json['createdAt'] as String? ?? '') ??
+        DateTime.now();
+    final expiresAt = DateTime.tryParse(json['expiresAt'] as String? ?? '') ??
+        createdAt.add(const Duration(hours: 24));
+    final linkSentAt = DateTime.tryParse(json['linkSentAt'] as String? ?? '');
+    return PendingRegistrationInfo(
+      name: (json['name'] as String? ?? '').trim(),
+      email: (json['email'] as String? ?? '').trim(),
+      status: status,
+      createdAt: createdAt,
+      expiresAt: expiresAt,
+      linkSentAt: linkSentAt,
+    );
+  }
+}
+
+class _OfflineVerificationToken {
+  final String code;
+  final String emailKey;
+  final DateTime expiresAt;
+
+  const _OfflineVerificationToken({
+    required this.code,
+    required this.emailKey,
+    required this.expiresAt,
   });
 }
 
@@ -27,6 +116,21 @@ class AuthRepository extends ChangeNotifier {
   static const String _prefsAvatarKey = 'silencesync_selected_avatar';
   static const String _prefsSuspendedEmailsKey = 'silencesync_suspended_emails';
   static const String _prefsKnownAccountsKey = 'silencesync_known_accounts';
+  static const String _prefsPendingRegistrationKey =
+      'silencesync_pending_registration';
+  static const String _prefsConsumedLinkCodesKey =
+      'silencesync_consumed_link_codes';
+
+  static const String _emailActionHost = 'silencesync-39942.firebaseapp.com';
+  static const String _emailActionContinueUrl =
+      'https://$_emailActionHost/finishSignUp';
+  static const String _androidPackageName = 'com.example.silencesync';
+  static const String _iosBundleId = 'com.example.silencesync';
+  static const Duration _pendingRegistrationTtl = Duration(hours: 24);
+  static const Duration _resendCooldown = Duration(seconds: 30);
+  static const int _maxConsumedLinkCodes = 50;
+
+  static final RegExp _emailRegex = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
   // This is the Web OAuth client registered in google-services.json. Android
   // needs it to request an ID token that Firebase Auth can verify.
   static const String _googleWebClientId =
@@ -43,12 +147,20 @@ class AuthRepository extends ChangeNotifier {
   bool _isLoading = true;
   bool _isFirebaseInitialized = false;
   PendingRegistrationInfo? _pendingRegistration;
+  EmailEligibilityChecker? _eligibilityChecker;
 
   bool _isAccountSuspended = false;
   String? _suspendedEmail;
   String? _suspensionMessage;
   final Set<String> _suspendedEmails = {};
   final Set<String> _knownAccounts = {};
+  final List<String> _consumedLinkCodes = [];
+
+  // Offline/test simulation state (never used when Firebase Auth is active).
+  final Map<String, _OfflineVerificationToken> _offlineActiveTokens = {};
+  final Map<String, String> _offlineFinalizedPasswordTags = {};
+  final Map<String, String> _offlineDisplayNames = {};
+  String? _lastOfflineVerificationLink;
   Timer? _statusCheckTimer;
 
   UserModel? get currentUser => _currentUser;
@@ -61,11 +173,46 @@ class AuthRepository extends ChangeNotifier {
   bool get isGuest => _currentUser?.isAnonymous ?? false;
   bool get isLoading => _isLoading;
   PendingRegistrationInfo? get pendingRegistration => _pendingRegistration;
+  bool get hasPendingPasswordSetup =>
+      _pendingRegistration?.status ==
+      PendingRegistrationStatus.verifiedAwaitingPassword;
 
   bool get isAccountSuspended => _isAccountSuspended;
   String? get suspendedEmail => _suspendedEmail;
   String? get suspensionMessage => _suspensionMessage;
   Set<String> get suspendedEmails => Set.unmodifiable(_suspendedEmails);
+
+  /// Optional hook for validating whether an email belongs to an eligible or
+  /// pre-saved user list (for example via Firestore or a Cloud Function).
+  void setEligibilityChecker(EmailEligibilityChecker? checker) {
+    _eligibilityChecker = checker;
+  }
+
+  @visibleForTesting
+  String? get lastOfflineVerificationLinkForTesting =>
+      _lastOfflineVerificationLink;
+
+  @visibleForTesting
+  void expireOfflineTokenForTesting(String email) {
+    final key = email.trim().toLowerCase();
+    final existing = _offlineActiveTokens[key];
+    if (existing != null) {
+      _offlineActiveTokens[key] = _OfflineVerificationToken(
+        code: existing.code,
+        emailKey: existing.emailKey,
+        expiresAt: DateTime.now().subtract(const Duration(minutes: 1)),
+      );
+    }
+  }
+
+  @visibleForTesting
+  void clearResendCooldownForTesting() {
+    if (_pendingRegistration != null) {
+      _pendingRegistration = _pendingRegistration!.copyWith(
+        linkSentAt: DateTime.now().subtract(const Duration(minutes: 5)),
+      );
+    }
+  }
 
   bool get _isTestEnvironment =>
       WidgetsBinding.instance.runtimeType.toString().contains('Test');
@@ -76,12 +223,18 @@ class AuthRepository extends ChangeNotifier {
     _currentUser = null;
     _selectedAvatarAsset = null;
     _pendingRegistration = null;
+    _eligibilityChecker = null;
     _isLoading = false;
     _isAccountSuspended = false;
     _suspendedEmail = null;
     _suspensionMessage = null;
     _suspendedEmails.clear();
     _knownAccounts.clear();
+    _consumedLinkCodes.clear();
+    _offlineActiveTokens.clear();
+    _offlineFinalizedPasswordTags.clear();
+    _offlineDisplayNames.clear();
+    _lastOfflineVerificationLink = null;
   }
 
   FirebaseAuth? get _auth {
@@ -128,9 +281,33 @@ class AuthRepository extends ChangeNotifier {
       if (fbUser != null) {
         try {
           await fbUser.reload();
-          _currentUser = _mapFirebaseUser(fbUser);
-          await _saveStoredSession(_currentUser!);
-          await _recordKnownAccount(fbUser.email ?? '');
+          final refreshed = _auth!.currentUser ?? fbUser;
+          final refreshedEmailKey = (refreshed.email ?? '').trim().toLowerCase();
+          final matchesPending = _pendingRegistration != null &&
+              _pendingRegistration!.email.trim().toLowerCase() ==
+                  refreshedEmailKey;
+          final isPasswordUser =
+              refreshed.providerData.any((p) => p.providerId == 'password');
+
+          if (matchesPending) {
+            // Do not allow app access until both email verification AND
+            // password setup are complete.
+            _currentUser = null;
+            await _clearStoredSession();
+            if (!refreshed.emailVerified) {
+              await _auth!.signOut();
+            }
+          } else if (!refreshed.isAnonymous &&
+              !refreshed.emailVerified &&
+              (isPasswordUser || refreshed.providerData.isEmpty)) {
+            await _auth!.signOut();
+            _currentUser = null;
+            await _clearStoredSession();
+          } else {
+            _currentUser = _mapFirebaseUser(refreshed);
+            await _saveStoredSession(_currentUser!);
+            await _recordKnownAccount(refreshed.email ?? '');
+          }
         } on FirebaseAuthException catch (e) {
           if (e.code == 'user-not-found' || e.code == 'user-disabled') {
             await markAccountSuspended(
@@ -181,6 +358,25 @@ class AuthRepository extends ChangeNotifier {
       final knownList = prefs.getStringList(_prefsKnownAccountsKey);
       if (knownList != null) {
         _knownAccounts.addAll(knownList.map((e) => e.trim().toLowerCase()));
+      }
+      final consumedList = prefs.getStringList(_prefsConsumedLinkCodesKey);
+      if (consumedList != null) {
+        _consumedLinkCodes
+          ..clear()
+          ..addAll(consumedList);
+      }
+
+      final pendingStr = prefs.getString(_prefsPendingRegistrationKey);
+      if (pendingStr != null && pendingStr.isNotEmpty) {
+        final pendingMap = jsonDecode(pendingStr) as Map<String, dynamic>;
+        final pending = PendingRegistrationInfo.fromJson(pendingMap);
+        if (pending.isExpired &&
+            pending.status == PendingRegistrationStatus.pendingVerification) {
+          _pendingRegistration = null;
+          await prefs.remove(_prefsPendingRegistrationKey);
+        } else {
+          _pendingRegistration = pending;
+        }
       }
 
       final jsonStr = prefs.getString(_prefsUserKey);
@@ -332,9 +528,118 @@ class AuthRepository extends ChangeNotifier {
     );
   }
 
-  /// Step 1 of registration:
-  /// Creates the account in Firebase with a secure sample password,
-  /// attaches the display name, and dispatches a verification email.
+  Future<void> _savePendingRegistration(PendingRegistrationInfo info) async {
+    _pendingRegistration = info;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_prefsPendingRegistrationKey, jsonEncode(info.toJson()));
+    } catch (e) {
+      debugPrint('Error saving pending registration: $e');
+    }
+  }
+
+  Future<void> _clearPendingRegistration() async {
+    _pendingRegistration = null;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_prefsPendingRegistrationKey);
+    } catch (e) {
+      debugPrint('Error clearing pending registration: $e');
+    }
+  }
+
+  Future<void> _recordConsumedLinkCode(String code) async {
+    if (code.isEmpty) return;
+    _consumedLinkCodes.remove(code);
+    _consumedLinkCodes.add(code);
+    while (_consumedLinkCodes.length > _maxConsumedLinkCodes) {
+      _consumedLinkCodes.removeAt(0);
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_prefsConsumedLinkCodesKey, _consumedLinkCodes);
+    } catch (_) {}
+  }
+
+  ActionCodeSettings _buildEmailLinkActionCodeSettings() {
+    return ActionCodeSettings(
+      url: _emailActionContinueUrl,
+      handleCodeInApp: true,
+      androidPackageName: _androidPackageName,
+      androidInstallApp: true,
+      androidMinimumVersion: '21',
+      iOSBundleId: _iosBundleId,
+      linkDomain: _emailActionHost,
+    );
+  }
+
+  String _generateSecureToken() {
+    final rng = Random.secure();
+    final bytes = List<int>.generate(24, (_) => rng.nextInt(256));
+    return base64UrlEncode(bytes).replaceAll('=', '');
+  }
+
+  String _extractLinkCode(String link) {
+    final uri = Uri.tryParse(link.trim());
+    if (uri == null) return '';
+    final direct = uri.queryParameters['oobCode'] ?? '';
+    if (direct.isNotEmpty) return direct;
+    final nested = uri.queryParameters['link'];
+    if (nested != null && nested.isNotEmpty) {
+      return Uri.tryParse(nested)?.queryParameters['oobCode'] ?? '';
+    }
+    return '';
+  }
+
+  String _computeOfflinePasswordTag(String emailKey, String password) {
+    // Non-plaintext in-memory verifier used only for offline unit/widget tests.
+    final bytes = utf8.encode('qt_offline_v1:$emailKey:$password');
+    var h1 = 0x811c9dc5;
+    var h2 = 0x9e3779b9;
+    for (final b in bytes) {
+      h1 = ((h1 ^ b) * 0x01000193) & 0xffffffff;
+      h2 = ((h2 + b + (h2 << 6) + (h2 >> 2))) & 0xffffffff;
+    }
+    return '${h1.toRadixString(16)}:${h2.toRadixString(16)}:${password.length}';
+  }
+
+  /// Step 1: Validate that the email is well-formed, not suspended, and
+  /// passes any configured [EmailEligibilityChecker] allowlist hook.
+  Future<void> checkEmailEligibility(String email) async {
+    final cleanEmail = email.trim();
+    if (cleanEmail.isEmpty || !_emailRegex.hasMatch(cleanEmail)) {
+      throw 'Please enter a valid email address.';
+    }
+    if (isEmailSuspended(cleanEmail)) {
+      throw 'Your account has been suspended.';
+    }
+    if (_eligibilityChecker != null) {
+      final eligible = await _eligibilityChecker!(cleanEmail.toLowerCase());
+      if (!eligible) {
+        throw 'This email is not eligible to register. Please use an approved email address.';
+      }
+    }
+  }
+
+  /// Checks whether [link] looks like a Firebase email verification link.
+  bool isEmailVerificationLink(String link) {
+    final trimmed = link.trim();
+    if (trimmed.isEmpty) return false;
+    if (_isFirebaseInitialized && _auth != null) {
+      return _auth!.isSignInWithEmailLink(trimmed);
+    }
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null || !uri.hasScheme) return false;
+    return uri.queryParameters['mode'] == 'signIn' &&
+        _extractLinkCode(trimmed).isNotEmpty;
+  }
+
+  /// Step 2 & 3 of registration (passwordless Email Link verification):
+  /// - Checks eligibility without creating a Firebase user or storing any password.
+  /// - Persists a temporary pending registration record locally.
+  /// - Sends a secure, expiring, single-use Firebase email verification link.
+  /// - If called again for the same email, resends a fresh link instead of
+  ///   showing an "Already Registered" error or creating a duplicate account.
   Future<PendingRegistrationInfo> initiateRegistration({
     required String name,
     required String email,
@@ -342,31 +647,97 @@ class AuthRepository extends ChangeNotifier {
     _isLoading = true;
     notifyListeners();
 
-    // Generate a secure sample password
-    final samplePassword = 'Temp#${DateTime.now().millisecondsSinceEpoch}!Sync';
+    final cleanName = name.trim();
+    final cleanEmail = email.trim();
+    final emailKey = cleanEmail.toLowerCase();
 
     try {
-      if (_isFirebaseInitialized && _auth != null) {
-        final credential = await _auth!.createUserWithEmailAndPassword(
-          email: email.trim(),
-          password: samplePassword,
-        );
-        final fbUser = credential.user;
-        if (fbUser != null) {
-          await fbUser.updateDisplayName(name.trim());
-          await fbUser.sendEmailVerification();
+      await checkEmailEligibility(cleanEmail);
+
+      final now = DateTime.now();
+      final existing = _pendingRegistration;
+      final isSamePendingEmail =
+          existing != null && existing.email.trim().toLowerCase() == emailKey;
+
+      // If this user already verified the link and only needs to finish setting
+      // their password, resume directly at password setup.
+      if (isSamePendingEmail &&
+          existing.status == PendingRegistrationStatus.verifiedAwaitingPassword) {
+        if (!_isFirebaseInitialized ||
+            (_auth?.currentUser?.emailVerified == true &&
+                (_auth?.currentUser?.email ?? '').trim().toLowerCase() ==
+                    emailKey)) {
+          final resumed = existing.copyWith(
+            name: cleanName.isNotEmpty ? cleanName : existing.name,
+            linkRecentlySent: false,
+          );
+          await _savePendingRegistration(resumed);
+          _isLoading = false;
+          notifyListeners();
+          return resumed;
         }
       }
 
-      _pendingRegistration = PendingRegistrationInfo(
-        name: name.trim(),
-        email: email.trim(),
-        samplePassword: samplePassword,
+      // Avoid hammering Firebase with duplicate email requests inside cooldown.
+      if (isSamePendingEmail &&
+          existing.linkSentAt != null &&
+          now.difference(existing.linkSentAt!) < _resendCooldown &&
+          existing.status == PendingRegistrationStatus.pendingVerification) {
+        final throttled = existing.copyWith(
+          name: cleanName.isNotEmpty ? cleanName : existing.name,
+          linkRecentlySent: true,
+        );
+        await _savePendingRegistration(throttled);
+        _isLoading = false;
+        notifyListeners();
+        return throttled;
+      }
+
+      bool linkRecentlySent = false;
+      if (_isFirebaseInitialized && _auth != null) {
+        try {
+          await _auth!.sendSignInLinkToEmail(
+            email: cleanEmail,
+            actionCodeSettings: _buildEmailLinkActionCodeSettings(),
+          );
+        } on FirebaseAuthException catch (e) {
+          if (e.code == 'too-many-requests') {
+            linkRecentlySent = true;
+          } else {
+            rethrow;
+          }
+        }
+      } else {
+        // Offline / test mode: issue a new random one-time token and invalidate
+        // any older unconsumed token for this email.
+        final token = _generateSecureToken();
+        _offlineActiveTokens[emailKey] = _OfflineVerificationToken(
+          code: token,
+          emailKey: emailKey,
+          expiresAt: now.add(_pendingRegistrationTtl),
+        );
+        _lastOfflineVerificationLink =
+            '$_emailActionContinueUrl?mode=signIn&oobCode=$token&email=${Uri.encodeQueryComponent(cleanEmail)}';
+      }
+
+      final pending = PendingRegistrationInfo(
+        name: cleanName.isNotEmpty
+            ? cleanName
+            : (isSamePendingEmail && existing.name.isNotEmpty
+                ? existing.name
+                : cleanEmail.split('@').first),
+        email: cleanEmail,
+        status: PendingRegistrationStatus.pendingVerification,
+        createdAt: isSamePendingEmail ? existing.createdAt : now,
+        expiresAt: now.add(_pendingRegistrationTtl),
+        linkSentAt: now,
+        linkRecentlySent: linkRecentlySent,
       );
 
+      await _savePendingRegistration(pending);
       _isLoading = false;
       notifyListeners();
-      return _pendingRegistration!;
+      return pending;
     } on FirebaseAuthException catch (e) {
       _isLoading = false;
       notifyListeners();
@@ -378,65 +749,292 @@ class AuthRepository extends ChangeNotifier {
     }
   }
 
-  /// Resends the verification email to the user.
-  Future<void> resendVerificationEmail() async {
-    if (_isFirebaseInitialized && _auth != null && _auth!.currentUser != null) {
-      try {
-        await _auth!.currentUser!.sendEmailVerification();
-      } on FirebaseAuthException catch (e) {
-        throw _parseAuthError(e);
-      }
+  /// Resends the verification link for the active pending registration without
+  /// creating a duplicate account or throwing "Already Registered".
+  Future<PendingRegistrationInfo> resendVerificationEmail() async {
+    final pending = _pendingRegistration;
+    if (pending == null) {
+      throw 'No pending registration found. Please enter your email first.';
     }
+    return initiateRegistration(name: pending.name, email: pending.email);
   }
 
-  /// Checks if the user's email has been verified.
-  Future<bool> checkEmailVerified() async {
-    if (_isFirebaseInitialized && _auth != null && _auth!.currentUser != null) {
-      try {
-        await _auth!.currentUser!.reload();
-        final isVerified = _auth!.currentUser!.emailVerified;
-        return isVerified;
-      } catch (e) {
-        debugPrint('Error checking email verification: $e');
-        return false;
-      }
-    }
-    // In offline or testing mode
-    return true;
-  }
-
-  /// Step 2 of registration:
-  /// Once verified, allows the user to set their permanent password and completes account setup.
-  Future<UserModel> completeRegistrationWithPassword({
-    required String newPassword,
+  /// Step 4 & 5: Verifies a clicked/pasted Firebase email link, rejects expired,
+  /// invalid, or already-used links, and transitions the pending registration to
+  /// [PendingRegistrationStatus.verifiedAwaitingPassword].
+  ///
+  /// The user is STILL NOT allowed into the app until they set their password
+  /// via [completeRegistrationWithPassword].
+  Future<bool> verifyEmailLink({
+    required String link,
+    String? email,
   }) async {
+    final trimmedLink = link.trim();
+    if (trimmedLink.isEmpty) {
+      throw 'Please paste or open the verification link from your email.';
+    }
+    if (!isEmailVerificationLink(trimmedLink)) {
+      throw 'This verification link is invalid. Please open the exact link sent to your email.';
+    }
+
+    final resolvedEmail = (email?.trim().isNotEmpty == true)
+        ? email!.trim()
+        : (_pendingRegistration?.email ??
+            Uri.tryParse(trimmedLink)?.queryParameters['email']?.trim() ??
+            '');
+    if (resolvedEmail.isEmpty) {
+      throw 'Please enter the email address associated with this verification link.';
+    }
+    final emailKey = resolvedEmail.toLowerCase();
+
+    final linkCode = _extractLinkCode(trimmedLink);
+    if (linkCode.isNotEmpty && _consumedLinkCodes.contains(linkCode)) {
+      throw 'This verification link has already been used. Please request a new link.';
+    }
+
     _isLoading = true;
     notifyListeners();
 
     try {
-      if (_isFirebaseInitialized && _auth != null && _auth!.currentUser != null) {
-        final fbUser = _auth!.currentUser!;
-        await fbUser.updatePassword(newPassword);
+      if (_isFirebaseInitialized && _auth != null) {
+        final credential = await _auth!.signInWithEmailLink(
+          email: resolvedEmail,
+          emailLink: trimmedLink,
+        );
+        final fbUser = credential.user;
+        if (fbUser == null) {
+          throw 'Could not verify your email link. Please request a new link.';
+        }
         await fbUser.reload();
-        _currentUser = _mapFirebaseUser(fbUser);
+        final refreshed = _auth!.currentUser ?? fbUser;
+        if (!refreshed.emailVerified) {
+          await _auth!.signOut();
+          throw 'Email could not be verified. Please request a new verification link.';
+        }
+
+        if (linkCode.isNotEmpty) {
+          await _recordConsumedLinkCode(linkCode);
+        }
+
+        final now = DateTime.now();
+        final existing = _pendingRegistration;
+        final displayName = (existing != null &&
+                existing.email.trim().toLowerCase() == emailKey &&
+                existing.name.isNotEmpty)
+            ? existing.name
+            : (refreshed.displayName?.trim().isNotEmpty == true
+                ? refreshed.displayName!.trim()
+                : resolvedEmail.split('@').first);
+
+        final verifiedPending = PendingRegistrationInfo(
+          name: displayName,
+          email: resolvedEmail,
+          status: PendingRegistrationStatus.verifiedAwaitingPassword,
+          createdAt: existing?.createdAt ?? now,
+          expiresAt: now.add(_pendingRegistrationTtl),
+          linkSentAt: existing?.linkSentAt,
+        );
+        // Keep _currentUser null until the user explicitly sets a password.
+        _currentUser = null;
+        await _clearStoredSession();
+        await _savePendingRegistration(verifiedPending);
+        _isLoading = false;
+        notifyListeners();
+        return true;
+      }
+
+      // Offline / test mode verification: enforce exact active token, expiry,
+      // email match, and single-use consumption.
+      final active = _offlineActiveTokens[emailKey];
+      if (active == null) {
+        throw 'This verification link is invalid or has expired. Please request a new link.';
+      }
+      if (active.code != linkCode) {
+        throw 'This verification link is no longer valid. Please use the latest link sent to your email.';
+      }
+      if (DateTime.now().isAfter(active.expiresAt)) {
+        _offlineActiveTokens.remove(emailKey);
+        throw 'This verification link has expired. Please request a new verification email.';
+      }
+
+      _offlineActiveTokens.remove(emailKey);
+      await _recordConsumedLinkCode(linkCode);
+
+      final now = DateTime.now();
+      final existing = _pendingRegistration;
+      final verifiedPending = PendingRegistrationInfo(
+        name: (existing != null && existing.name.isNotEmpty)
+            ? existing.name
+            : resolvedEmail.split('@').first,
+        email: resolvedEmail,
+        status: PendingRegistrationStatus.verifiedAwaitingPassword,
+        createdAt: existing?.createdAt ?? now,
+        expiresAt: now.add(_pendingRegistrationTtl),
+        linkSentAt: existing?.linkSentAt,
+      );
+      _currentUser = null;
+      await _savePendingRegistration(verifiedPending);
+      _isLoading = false;
+      notifyListeners();
+      return true;
+    } on FirebaseAuthException catch (e) {
+      _isLoading = false;
+      notifyListeners();
+      throw _parseAuthError(e);
+    } catch (e) {
+      _isLoading = false;
+      notifyListeners();
+      throw e.toString();
+    }
+  }
+
+  /// Checks whether the active pending registration has already completed
+  /// email-link verification and is ready for password setup.
+  Future<bool> checkEmailVerified() async {
+    final pending = _pendingRegistration;
+    if (pending == null) return false;
+    if (pending.status == PendingRegistrationStatus.verifiedAwaitingPassword) {
+      if (!_isFirebaseInitialized || _auth == null) return true;
+      final fbUser = _auth!.currentUser;
+      if (fbUser != null &&
+          (fbUser.email ?? '').trim().toLowerCase() ==
+              pending.email.trim().toLowerCase()) {
+        try {
+          await fbUser.reload();
+          return (_auth!.currentUser ?? fbUser).emailVerified;
+        } catch (e) {
+          debugPrint('Error checking email verification: $e');
+          return false;
+        }
+      }
+      return false;
+    }
+
+    if (_isFirebaseInitialized && _auth != null) {
+      final fbUser = _auth!.currentUser;
+      if (fbUser != null &&
+          (fbUser.email ?? '').trim().toLowerCase() ==
+              pending.email.trim().toLowerCase()) {
+        try {
+          await fbUser.reload();
+          final refreshed = _auth!.currentUser ?? fbUser;
+          if (refreshed.emailVerified) {
+            await _savePendingRegistration(
+              pending.copyWith(
+                status: PendingRegistrationStatus.verifiedAwaitingPassword,
+              ),
+            );
+            notifyListeners();
+            return true;
+          }
+        } catch (e) {
+          debugPrint('Error checking email verification: $e');
+        }
+      }
+    }
+    return false;
+  }
+
+  /// Clears a pending registration if the user chooses to cancel or switch email.
+  Future<void> cancelPendingRegistration() async {
+    if (_isFirebaseInitialized && _auth != null && _pendingRegistration != null) {
+      final currentEmail = (_auth!.currentUser?.email ?? '').trim().toLowerCase();
+      if (currentEmail == _pendingRegistration!.email.trim().toLowerCase()) {
+        try {
+          await _auth!.signOut();
+        } catch (_) {}
+      }
+    }
+    await _clearPendingRegistration();
+    notifyListeners();
+  }
+
+  /// Step 6: After email verification, sets the user's chosen password and
+  /// finalizes the authenticated account.
+  Future<UserModel> completeRegistrationWithPassword({
+    required String newPassword,
+  }) async {
+    final pending = _pendingRegistration;
+    if (pending == null ||
+        pending.status != PendingRegistrationStatus.verifiedAwaitingPassword) {
+      throw 'Please verify your email link before setting a password.';
+    }
+    if (newPassword.length < 6) {
+      throw 'Password should be at least 6 characters.';
+    }
+
+    _isLoading = true;
+    notifyListeners();
+
+    try {
+      if (_isFirebaseInitialized && _auth != null) {
+        final fbUser = _auth!.currentUser;
+        if (fbUser == null ||
+            (fbUser.email ?? '').trim().toLowerCase() !=
+                pending.email.trim().toLowerCase()) {
+          _isLoading = false;
+          notifyListeners();
+          throw 'Your verification session has expired. Please request a new verification link.';
+        }
+
+        await fbUser.reload();
+        final verifiedUser = _auth!.currentUser ?? fbUser;
+        if (!verifiedUser.emailVerified) {
+          _isLoading = false;
+          notifyListeners();
+          throw 'Please verify your email address before setting a new password.';
+        }
+
+        try {
+          await verifiedUser.updatePassword(newPassword);
+        } on FirebaseAuthException catch (pwErr) {
+          if (pwErr.code == 'requires-recent-login') {
+            _isLoading = false;
+            notifyListeners();
+            throw 'Your verification link session expired. Please request a new verification link to set your password.';
+          }
+          rethrow;
+        }
+
+        if (pending.name.isNotEmpty) {
+          try {
+            await verifiedUser.updateDisplayName(pending.name);
+          } catch (_) {}
+        }
+        await verifiedUser.reload();
+        final refreshed = _auth!.currentUser ?? verifiedUser;
+
+        _currentUser = _mapFirebaseUser(refreshed);
         await _saveStoredSession(_currentUser!);
-        _pendingRegistration = null;
+        await _recordKnownAccount(_currentUser!.email);
+        await _clearPendingRegistration();
+        clearSuspensionState();
         _isLoading = false;
         notifyListeners();
         return _currentUser!;
       }
 
       // Offline / fallback completion
-      final pending = _pendingRegistration;
+      final completedEmail = pending.email.trim();
+      final emailKey = completedEmail.toLowerCase();
+      _offlineActiveTokens.remove(emailKey);
+      _offlineFinalizedPasswordTags[emailKey] =
+          _computeOfflinePasswordTag(emailKey, newPassword);
+      _offlineDisplayNames[emailKey] = pending.name;
+
       _currentUser = UserModel(
-        id: 'user_${DateTime.now().millisecondsSinceEpoch}',
-        email: pending?.email ?? 'user@silencesync.app',
-        displayName: pending?.name ?? 'User',
+        id: 'user_${emailKey.hashCode.abs()}',
+        email: completedEmail,
+        displayName: pending.name.isNotEmpty
+            ? pending.name
+            : completedEmail.split('@').first,
         isAnonymous: false,
         createdAt: DateTime.now(),
       );
       await _saveStoredSession(_currentUser!);
-      _pendingRegistration = null;
+      await _recordKnownAccount(_currentUser!.email);
+      await _clearPendingRegistration();
+      clearSuspensionState();
       _isLoading = false;
       notifyListeners();
       return _currentUser!;
@@ -515,6 +1113,7 @@ class AuthRepository extends ChangeNotifier {
     notifyListeners();
 
     final cleanEmail = email.trim();
+    final emailKey = cleanEmail.toLowerCase();
 
     // Check if account has been marked suspended
     if (isEmailSuspended(cleanEmail)) {
@@ -526,6 +1125,16 @@ class AuthRepository extends ChangeNotifier {
       throw 'Your account has been suspended.';
     }
 
+    // Block sign-in while email verification or password setup is pending
+    final pending = _pendingRegistration;
+    if (pending != null && pending.email.trim().toLowerCase() == emailKey) {
+      _isLoading = false;
+      notifyListeners();
+      throw pending.alreadyVerified
+          ? 'Please finish setting your password before signing in.'
+          : 'Please verify your email address and set your password before signing in.';
+    }
+
     try {
       if (_isFirebaseInitialized && _auth != null) {
         final credential = await _auth!.signInWithEmailAndPassword(
@@ -534,7 +1143,16 @@ class AuthRepository extends ChangeNotifier {
         );
         final fbUser = credential.user;
         if (fbUser != null) {
-          _currentUser = _mapFirebaseUser(fbUser);
+          await fbUser.reload();
+          final refreshed = _auth!.currentUser ?? fbUser;
+          if (!refreshed.isAnonymous && !refreshed.emailVerified) {
+            await _auth!.signOut();
+            _currentUser = null;
+            await _clearStoredSession();
+            throw 'Please verify your email address before signing in. Check your inbox for the verification link.';
+          }
+
+          _currentUser = _mapFirebaseUser(refreshed);
           await _saveStoredSession(_currentUser!);
           await _recordKnownAccount(_currentUser!.email);
           clearSuspensionState();
@@ -544,11 +1162,21 @@ class AuthRepository extends ChangeNotifier {
         }
       }
 
+      // Offline / local fallback: block sign-in while registration is unverified
+      if (_offlineActiveTokens.containsKey(emailKey)) {
+        throw 'Please verify your email address and set your password before signing in.';
+      }
+      final storedTag = _offlineFinalizedPasswordTags[emailKey];
+      if (storedTag != null &&
+          storedTag != _computeOfflinePasswordTag(emailKey, password)) {
+        throw 'Incorrect password or email. Please check your credentials.';
+      }
+
       // Offline / local fallback sign in
       _currentUser = UserModel(
-        id: 'user_${cleanEmail.hashCode.abs()}',
+        id: 'user_${emailKey.hashCode.abs()}',
         email: cleanEmail,
-        displayName: cleanEmail.split('@').first,
+        displayName: _offlineDisplayNames[emailKey] ?? cleanEmail.split('@').first,
         isAnonymous: false,
         createdAt: DateTime.now(),
       );
@@ -842,7 +1470,7 @@ class AuthRepository extends ChangeNotifier {
     }
 
     _currentUser = null;
-    _pendingRegistration = null;
+    await _clearPendingRegistration();
     _statusCheckTimer?.cancel();
     await _clearStoredSession();
 
@@ -864,10 +1492,21 @@ class AuthRepository extends ChangeNotifier {
         return 'The email address is formatted incorrectly.';
       case 'weak-password':
         return 'Password should be at least 6 characters.';
+      case 'expired-action-code':
+        return 'This verification link has expired. Please request a new verification email.';
+      case 'invalid-action-code':
+        return 'This verification link is invalid or has already been used. Please request a new link.';
+      case 'requires-recent-login':
+        return 'Your verification session expired. Please request a new verification link.';
+      case 'operation-not-allowed':
+        return 'Email link sign-in is not enabled in Firebase Console. Enable Email link (passwordless) under Authentication → Sign-in method.';
+      case 'invalid-continue-uri':
+      case 'unauthorized-continue-uri':
+        return 'Verification link domain is not authorized in Firebase Console.';
       case 'network-request-failed':
         return 'Network error. Please check your internet connection.';
       case 'too-many-requests':
-        return 'Too many failed attempts. Please try again later.';
+        return 'Too many requests. Please wait a moment and try again.';
       default:
         return e.message ?? 'Authentication failed. Please try again.';
     }
